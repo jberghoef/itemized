@@ -22,7 +22,6 @@ See proposal.md for motivation. The protocol reference is the MCP authorization 
 - Accepting tokens issued by an external provider
 - Scopes per tool
 - Home Assistant mode and demo mode
-- The web login's email linking, which does not check `email_verified`. This needs its own fix, and matters more once a web login can grant long-lived MCP access.
 
 ## Decisions
 
@@ -42,7 +41,11 @@ Risks: it is v0.x with effectively one maintainer, CIMD was added on 2026-11-05,
 
 ### 3. Opt-in, with a fixed issuer
 
-Enabled by `MCP_OAUTH_ENABLED=true`. The issuer is the configured Base URL (`BASE_URL` or the stored setting), never one derived from request headers. Without an `https` Base URL the feature stays off and logs why. When off, none of the new routes exist and `/mcp` behaves as today.
+`MCP_OAUTH_ENABLED=true` is read at startup and registers the routes. Without it they don't exist and `/mcp` behaves as today.
+
+The Base URL is evaluated on every request, because an admin can change the stored setting while the server runs. Only a configured value counts (`BASE_URL` or the setting), never one derived from request headers. Without an `https` value the OAuth routes answer 404, `/mcp` sends no challenge and rejects OAuth tokens, and the system logs why. No restart is needed once one is saved. The provider instance is cached per Base URL.
+
+Each grant records the issuer it was made for. A grant whose issuer differs from the current one is rejected for access and refresh, so changing the Base URL means authorizing again.
 
 ### 4. Endpoints
 
@@ -60,29 +63,46 @@ A 401 from `/mcp` carries `WWW-Authenticate: Bearer resource_metadata="...", sco
 
 `/oauth/authorize` validates the request, keeps it in memory for 10 minutes and redirects to `/oauth/consent/:id`. The existing login screen handles signed-out users. The page shows the client name, the redirect host and the signed-in user, with a warning for loopback redirects.
 
+Anyone can create a pending request, so the store is bounded like the pairing store: at most 100 entries, at most 5 per client IP, 2 KB per `state`, and the endpoint is rate limited per IP. A full store refuses new requests with 429.
+
 Approval is a `POST` that requires a session cookie (never an API or OAuth token) and a same-origin request. Consent is asked on every authorization.
 
 ### 6. Tokens and clients
 
 - One scope, `mcp`. PKCE `S256` is required.
-- Tokens are opaque HMAC tokens. Only signatures are stored. The HMAC secret is generated once and kept in its own table, not in `settings`.
-- Access tokens last 1 hour. Refresh tokens rotate, with a 30 day limit from consent, matching web sessions. A 10 second reuse grace period covers concurrent refreshes. Later reuse revokes the grant.
+- Tokens are opaque HMAC tokens with the prefix `ito_` (`ito_at_`, `ito_rt_`, `ito_ac_`), which must not start with the API token prefix `itm_`. Only signatures are stored. The HMAC secret is generated once and kept in its own table, not in `settings`.
+- Access tokens last 1 hour. Refresh tokens rotate, with a 30 day limit from consent, matching web sessions.
+- Using a rotated refresh token again revokes the grant. There is no grace period: the library applies one only to confidential or sender-constrained clients, and MCP clients are public without DPoP. A client that refreshes twice at once, or retries after a lost response, has to authorize again. We accept that over widening the replay window.
 - Refresh tokens are issued without requiring `offline_access`.
 - Every token is bound to the resource `<Base URL>/mcp`.
 - CIMD documents are fetched with the library's special-use address guard. Registration is anonymous and rate limited per IP, and unused registrations are removed after 24 hours.
 
 ### 7. Authentication on /mcp
 
-`itm_` tokens and sessions take the current path. Other bearer tokens are looked up as OAuth access tokens. A valid one loads the user from the database (so role changes apply at once) and sets both `WithAuth` and `WithAPITokenAuth(true)`. The latter keeps sensitive custom fields hidden. `/api/` rejects OAuth tokens.
+Bearer tokens starting with `ito_at_` are looked up as OAuth access tokens. Everything else, including `itm_` tokens, bearer session tokens and cookies, takes the current path. A valid one loads the user from the database (so role changes apply at once) and sets both `WithAuth` and `WithAPITokenAuth(true)`. The latter keeps sensitive custom fields hidden. `/api/` rejects OAuth tokens.
 
-### 8. Storage
+### 8. Registration defaults and loopback redirects
+
+Library defaults would refuse common native clients. In v0.4.8 an omitted `application_type` means `web`, an omitted `token_endpoint_auth_method` means `client_secret_basic`, and `http://localhost` is rejected for both `web` and `native` (only `127.0.0.1` and `[::1]` pass). The same validator runs on CIMD documents.
+
+- A registration with only loopback redirect URIs and no `application_type` is treated as `native`.
+- An omitted `token_endpoint_auth_method` becomes `none`.
+- `http://localhost` is accepted as a loopback redirect, with any port, like the IP literals. This needs our own wrapper around the library's validator and a client redirect comparison strategy.
+
+RFC 8252 section 8.3 discourages `localhost` because another process or a changed hosts file can intercept it. PKCE and the consent screen limit that. The spike confirms whether the wrapper is possible; if not, stop and revisit decision 2.
+
+### 9. Revocation
+
+A user revokes their own connected clients in Settings. An admin can revoke any user's under Users & SSO, without deleting the account. Grants are also revoked when a password changes (`Service.UpdateAccount` with a new password, `Service.ResetPassword`), in the same transaction, and cascade when a user is deleted. Logout does not revoke: the client is a separate connection.
+
+### 10. Storage
 
 A new migration adds tables for clients, CIMD cache, codes, PKCE requests, tokens, grants and the secret. Rows belonging to a user cascade on delete. With one SQLite connection, the store must implement the library's `Transactional` interface and run every query inside an open transaction on that transaction, or it deadlocks.
 
 ## Risks
 
 - A flaw here exposes a household's inventory to the internet. The feature is opt-in, and `/security-review` is part of verification.
-- Provider-side account removal does not reach existing grants until the 30 day limit. An admin can delete the user or revoke the grant.
+- Provider-side account removal does not reach existing grants until the 30 day limit. An admin can revoke the grant, reset the password or delete the user.
 
 ## Open Questions
 
