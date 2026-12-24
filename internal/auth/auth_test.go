@@ -253,7 +253,7 @@ func TestOIDCUserLinkingAndAutoProvision(t *testing.T) {
 
 	// An unverified email never links to an existing account, with or without auto-provisioning.
 	for _, autoProvision := range []bool{false, true} {
-		_, err := svc.FindOrLinkOIDCUser(ctx, "https://idp.local", "sub-123", "alice@example.com", autoProvision)
+		_, err := findOrLink(svc, ctx, "https://idp.local", "sub-123", "alice@example.com", autoProvision)
 		if !errors.Is(err, ErrEmailNotVerified) || !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("expected ErrEmailNotVerified, got %v", err)
 		}
@@ -274,18 +274,18 @@ func TestOIDCUserLinkingAndAutoProvision(t *testing.T) {
 	}
 
 	// Subsequent login matches (issuer, subject) even without email.
-	again, err := svc.FindOrLinkOIDCUser(ctx, "https://idp.local", "sub-123", "", false)
+	again, err := findOrLink(svc, ctx, "https://idp.local", "sub-123", "", false)
 	if err != nil || again.ID != u.ID {
 		t.Fatalf("expected match by issuer+sub, got %+v err=%v", again, err)
 	}
 
 	// Unknown user with autoProvision=false -> ErrUnauthorized.
-	if _, err := svc.FindOrLinkOIDCUser(ctx, "https://idp.local", "sub-999", "bob@example.com", false); err != ErrUnauthorized {
+	if _, err := findOrLink(svc, ctx, "https://idp.local", "sub-999", "bob@example.com", false); err != ErrUnauthorized {
 		t.Fatalf("expected ErrUnauthorized, got %v", err)
 	}
 
 	// Unknown user with autoProvision=true -> creates member.
-	bob, err := svc.FindOrLinkOIDCUser(ctx, "https://idp.local", "sub-999", "bob@example.com", true)
+	bob, err := findOrLink(svc, ctx, "https://idp.local", "sub-999", "bob@example.com", true)
 	if err != nil || bob.Role != RoleMember {
 		t.Fatalf("expected auto-provisioned member, got %+v err=%v", bob, err)
 	}
@@ -434,9 +434,9 @@ func TestOIDCEmptyDBAutoPromotesWhenSyncDisabled(t *testing.T) {
 	defer conn.Close()
 
 	svc := NewService(conn)
-	u, err := svc.FindOrLinkOIDCUser(context.Background(), "https://idp.local", "sub-1", "first@example.com", true)
+	u, err := findOrLink(svc, context.Background(), "https://idp.local", "sub-1", "first@example.com", true)
 	if err != nil {
-		t.Fatalf("FindOrLinkOIDCUser: %v", err)
+		t.Fatalf("FindOrLinkOIDCUserWithOptions: %v", err)
 	}
 	if u.Role != RoleAdmin {
 		t.Fatalf("expected first user auto-promoted to admin when sync disabled, got %q", u.Role)
@@ -904,5 +904,84 @@ func TestRequireAuthTracksAPITokenContext(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !gotAPIToken {
 		t.Fatalf("PAT auth: code=%d isAPIToken=%v, want 200 true", rec.Code, gotAPIToken)
+	}
+}
+
+// findOrLink resolves an identity that carries no email_verified assertion.
+func findOrLink(svc *Service, ctx context.Context, issuer, subject, email string, autoProvision bool) (*User, error) {
+	res, err := svc.FindOrLinkOIDCUserWithOptions(ctx, issuer, subject, email, OIDCUserOptions{AutoProvision: autoProvision})
+	if err != nil {
+		return nil, err
+	}
+	return res.User, nil
+}
+
+func TestOIDCEmailLinkingRefused(t *testing.T) {
+	conn, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer conn.Close()
+	svc := NewService(conn)
+	ctx := context.Background()
+	verified := OIDCUserOptions{AutoProvision: true, EmailVerified: true}
+	const issuer = "https://idp.local"
+
+	admin, err := svc.SetupAdmin(ctx, "admin@example.com", "password123")
+	if err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	member, err := svc.CreateUser(ctx, "member@example.com", "password123", RoleMember)
+	if err != nil {
+		t.Fatalf("create member: %v", err)
+	}
+	change := func(id int64, email string) {
+		t.Helper()
+		if _, err := svc.UpdateAccount(ctx, id, 0, email, "", "", "", nil, nil); err != nil {
+			t.Fatalf("change email: %v", err)
+		}
+	}
+
+	// A member cannot capture someone else's sign-in by taking their address.
+	change(member.ID, "victim@example.com")
+	if _, err := svc.FindOrLinkOIDCUserWithOptions(ctx, issuer, "victim", "victim@example.com", verified); !errors.Is(err, ErrLinkRefused) {
+		t.Fatalf("self-chosen email: expected ErrLinkRefused, got %v", err)
+	}
+	// Saving other preferences does not restore trust.
+	change(member.ID, "victim@example.com")
+	if _, err := svc.FindOrLinkOIDCUserWithOptions(ctx, issuer, "victim", "victim@example.com", verified); !errors.Is(err, ErrLinkRefused) {
+		t.Fatalf("after resave: expected ErrLinkRefused, got %v", err)
+	}
+
+	// An admin's own change stays trusted.
+	change(admin.ID, "boss@example.com")
+	res, err := svc.FindOrLinkOIDCUserWithOptions(ctx, issuer, "boss", "boss@example.com", verified)
+	if err != nil || res.User.ID != admin.ID {
+		t.Fatalf("admin link: %v", err)
+	}
+
+	// A linked account is never re-linked by email.
+	if _, err := svc.FindOrLinkOIDCUserWithOptions(ctx, issuer, "other", "boss@example.com", verified); !errors.Is(err, ErrLinkRefused) {
+		t.Fatalf("relink: expected ErrLinkRefused, got %v", err)
+	}
+
+	// Neither is one provisioned from an unverified address.
+	if _, err := findOrLink(svc, ctx, issuer, "squatter", "owner@example.com", true); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if _, err := svc.FindOrLinkOIDCUserWithOptions(ctx, issuer, "owner", "owner@example.com", verified); !errors.Is(err, ErrLinkRefused) {
+		t.Fatalf("squatted address: expected ErrLinkRefused, got %v", err)
+	}
+
+	// Explicit linking replaces the user's identity, but cannot take another's.
+	if err := svc.LinkOIDC(ctx, member.ID, issuer, "boss"); !errors.Is(err, ErrOIDCAlreadyLinked) {
+		t.Fatalf("expected ErrOIDCAlreadyLinked, got %v", err)
+	}
+	if err := svc.LinkOIDC(ctx, member.ID, issuer, "member"); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	res, err = svc.FindOrLinkOIDCUserWithOptions(ctx, issuer, "member", "", OIDCUserOptions{})
+	if err != nil || res.User.ID != member.ID {
+		t.Fatalf("sign in after link: %v", err)
 	}
 }

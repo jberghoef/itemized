@@ -3,6 +3,7 @@
 ## 0. Prerequisite
 
 - [x] 0.1 Require `email_verified` before linking an OIDC identity to an account by email, with tests, docs, `FORK.md` and `changelog.d/Security/oidc-verified-email.md`.
+- [x] 0.2 Refuse email linking to linked accounts and member-set addresses, add linking by hand and `OIDC_RECOVERY`.
 
 ## 1. Prove the Approach
 

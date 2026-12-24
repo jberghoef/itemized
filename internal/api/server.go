@@ -185,6 +185,7 @@ func (s *Server) authedRoutes() http.Handler {
 	authed := http.NewServeMux()
 	authed.HandleFunc("GET /api/auth/me", s.handleAuthMe)
 	authed.HandleFunc("PATCH /api/auth/account", s.handleUpdateAccount)
+	authed.HandleFunc("POST /api/auth/oidc/link", s.handleOIDCLink)
 	authed.HandleFunc("GET /api/auth/tokens", s.handleListAPITokens)
 	authed.HandleFunc("POST /api/auth/tokens", s.handleCreateAPIToken)
 	authed.HandleFunc("DELETE /api/auth/tokens/{id}", s.handleDeleteAPIToken)
@@ -704,7 +705,9 @@ func (s *Server) oidcConfig(ctx context.Context, r *http.Request) auth.OIDCConfi
 		GroupsClaim:   s.getSetting(ctx, "oidc_groups_claim", "OIDC_GROUPS_CLAIM", ""),
 		AdminGroup:    s.getSetting(ctx, "oidc_admin_group", "OIDC_ADMIN_GROUP", ""),
 		AutoProvision: autoProv,
-		Force:         force,
+		// OIDC_RECOVERY restores password login even when Force is saved in
+		// settings, which take precedence over the environment.
+		Force: force && !strings.EqualFold(os.Getenv("OIDC_RECOVERY"), "true"),
 	}
 }
 
@@ -995,6 +998,10 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "oidc authentication failed")
 		return
 	}
+	if res.LinkUserID != 0 {
+		s.completeOIDCLink(w, r, res)
+		return
+	}
 	opts := auth.OIDCUserOptions{
 		AutoProvision: cfg.AutoProvision,
 		EmailVerified: res.EmailVerified,
@@ -1010,7 +1017,11 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	userRes, err := s.Auth.FindOrLinkOIDCUserWithOptions(r.Context(), res.Issuer, res.Subject, res.Email, opts)
 	if err != nil {
 		log.Printf("oidc: resolve account: %v", err)
-		writeError(w, http.StatusForbidden, "no matching household account")
+		msg := "no matching household account"
+		if errors.Is(err, auth.ErrEmailNotVerified) || errors.Is(err, auth.ErrLinkRefused) {
+			msg = "this account is not linked to single sign-on: sign in with your password and link it under Settings"
+		}
+		writeError(w, http.StatusForbidden, msg)
 		return
 	}
 	user := userRes.User
@@ -1027,6 +1038,72 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth.SetSessionCookie(w, r, raw, auth.DefaultSessionTTL, basepath.CookiePath(r.Context()))
+	http.Redirect(w, r, basepath.Join(basepath.BasePathFromContext(r.Context()), auth.SanitizeNextPath(res.Next)), http.StatusFound)
+}
+
+// handleOIDCLink starts linking the signed-in account to an identity. It asks
+// for the password so that a stolen session cannot add a lasting way in.
+func (s *Server) handleOIDCLink(w http.ResponseWriter, r *http.Request) {
+	if s.isHomeAssistantMode() || s.DemoMode {
+		writeError(w, http.StatusForbidden, "single sign-on linking is not available in this mode")
+		return
+	}
+	sess := auth.SessionFromContext(r.Context())
+	if sess == nil || sess.Kind != auth.SessionKindCookie || auth.IsAPITokenAuth(r.Context()) {
+		writeError(w, http.StatusForbidden, "linking requires a browser session")
+		return
+	}
+	cfg := s.oidcConfig(r.Context(), r)
+	if !cfg.Enabled() {
+		writeError(w, http.StatusNotFound, "oidc not configured")
+		return
+	}
+	if s.LoginLimiter != nil && !s.LoginLimiter.Allow("ip:"+clientIP(r, s.TrustProxy)) {
+		writeError(w, http.StatusTooManyRequests, "too many attempts, please try again later")
+		return
+	}
+	var req struct {
+		CurrentPassword string `json:"current_password"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	u := auth.UserFromContext(r.Context())
+	ok, err := s.Auth.VerifyPassword(r.Context(), u.ID, req.CurrentPassword)
+	if err != nil {
+		writeInternalError(w, "oidc link verify password", err)
+		return
+	}
+	if !ok {
+		writeError(w, http.StatusUnprocessableEntity, "current password is incorrect")
+		return
+	}
+	authURL, err := s.OIDC.BeginLink(r.Context(), cfg, u.ID, "/settings")
+	if err != nil {
+		log.Printf("oidc begin link: %v", err)
+		writeError(w, http.StatusBadGateway, "oidc provider unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"url": authURL})
+}
+
+// completeOIDCLink finishes handleOIDCLink. The browser must still hold a
+// session of the user who started it, so a forwarded callback URL does nothing.
+func (s *Server) completeOIDCLink(w http.ResponseWriter, r *http.Request, res *auth.OIDCResult) {
+	u, sess, err := s.Auth.ValidateToken(r.Context(), auth.ExtractToken(r))
+	if err != nil || u == nil || sess == nil || sess.Kind != auth.SessionKindCookie || u.ID != res.LinkUserID {
+		writeError(w, http.StatusForbidden, "sign in to the account you are linking and try again")
+		return
+	}
+	err = s.Auth.LinkOIDC(r.Context(), u.ID, res.Issuer, res.Subject)
+	if errors.Is(err, auth.ErrOIDCAlreadyLinked) {
+		writeError(w, http.StatusConflict, "this identity is already linked to another account")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, "oidc link", err)
+		return
+	}
 	http.Redirect(w, r, basepath.Join(basepath.BasePathFromContext(r.Context()), auth.SanitizeNextPath(res.Next)), http.StatusFound)
 }
 

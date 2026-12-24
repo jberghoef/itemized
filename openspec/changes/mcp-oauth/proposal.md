@@ -12,7 +12,7 @@ MCP clients can only reach `/mcp` with a Personal API Token in a header. claude.
 - Protocol handling SHALL use `authelia.com/provider/oauth2`, pinned to an exact version
 - Users SHALL be able to delete their clients, and admins anyone's
 - Password changes and resets SHALL revoke a user's tokens
-- OIDC sign-in SHALL link accounts by email only when the email is verified (already implemented, task 0.1)
+- OIDC email linking is restricted and users can link their own account (already implemented, tasks 0.1 and 0.2)
 - The feature is off by default (`MCP_OAUTH_ENABLED`) and requires a configured `https` Base URL
 - Personal API Tokens and session cookies keep working
 
@@ -24,7 +24,7 @@ MCP clients can only reach `/mcp` with a Personal API Token in a header. claude.
 
 ### Modified Capabilities
 
-- `user-auth`: email linking requires `email_verified`; password changes revoke OAuth tokens
+- `user-auth`: email linking is restricted and users can link by hand; password changes revoke OAuth tokens
 - `mcp-server`: `/mcp` also accepts OAuth access tokens and advertises where to get one. The rule that no new token types or auth paths are introduced is replaced.
 
 ## Impact
@@ -38,4 +38,4 @@ MCP clients can only reach `/mcp` with a Personal API Token in a header. claude.
   - `docs/self-hosting/configuration.md`, `docs/configure/accounts-and-sso.md`
 - **Database:** one migration with new tables
 - **Dependencies:** `authelia.com/provider/oauth2`, which requires Go 1.27 (`go.mod` and `Dockerfile`)
-- **Breaking:** an unlinked account no longer links by email without `email_verified` (authentik sends `false` by default). Building from source needs Go 1.27.
+- **Breaking:** an account no longer links by email without `email_verified` (authentik sends `false` by default), when already linked or when a member set the address. Building from source needs Go 1.27.

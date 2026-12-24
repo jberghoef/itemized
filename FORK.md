@@ -14,7 +14,7 @@ Compare with:
 | `internal/api/server.go` | `MCPHandler` field, `/mcp` route behind `requireAuthMiddleware`, `authedAPI`/`authedMu` fields, and the `authedRoutes()` extraction of the route table out of `Handler()` | MCP endpoint + in-process tool invocation (the bridge serves the same table without re-authenticating) |
 | `internal/api/catalog.go` | `handleCreateBarcode` pre-checks variant existence (404 `variant not found` instead of leaking the raw foreign-key error) | Fork fix; offer upstream |
 | `internal/api/items.go` | Exception hunks: consume-next claims only still-unconsumed items and retries on a lost race; open/transfer of a consumed item refused with 409 (pre-check plus a `consumed_on_date IS NULL` guard on the UPDATE — the race window itself has no deterministic test); `POST /api/items` rejects a foreign variant and an unparseable `due_on_date`; `PATCH /api/items/{id}` drops the client-sent `id` key (lifecycle-only detection), re-checks variant ownership on change and validates changed date fields; bulk `update_due_date` validates the date; bulk `update_variant` skips foreign variants. Variant-ownership DB errors map to 500, not 422. Tests: `fork_exceptions_test.go`, `fork_handlers_test.go`, and the MCP-level `TestUpdateItemLifecycleOnlySkipsRequiredCustomFields` | Fork fixes; offer upstream (upstream branch `fix/shopping-variant-product-validation` covers part of this) |
-| `internal/auth/auth.go`, `internal/auth/oidc.go`, `internal/api/server.go` and their tests | OIDC sign-in links an existing account by email only when the ID token has `email_verified` true (`ErrEmailNotVerified`); the callback logs why it refused | Security fix; offer upstream |
+| `internal/auth/auth.go`, `internal/auth/oidc.go`, `internal/api/server.go` and their tests; `web/src/pages/SettingsPage.tsx`, locales, `docs/configure/accounts-and-sso.md`, `docs/self-hosting/configuration.md` | OIDC email linking needs `email_verified`, an unlinked account and an address a member did not set; signed-in users can link by hand (`POST /api/auth/oidc/link`); `OIDC_RECOVERY` turns off forced OIDC | Security fix; offer upstream |
 | `web/src/components/ScannerDrawer.tsx`, `web/src/components/Scanner.test.tsx` | Report the server's real transfer count instead of the requested count | Pre-existing fork fix, not MCP-related; offer upstream |
 
 The full rationale lives in `openspec/changes/mcp-http-loopback/design.md`
@@ -32,6 +32,9 @@ The full rationale lives in `openspec/changes/mcp-http-loopback/design.md`
   removed shared layer
 - `docs/configure/mcp-server.md`, `docs/mcp-tools.md` — MCP documentation
 - `openspec/` — change specs and specs
+- `internal/db/migrations/026_email_self_set.sql`,
+  `web/src/components/settings/SsoLinkCard.tsx`,
+  `docs/configure/sso-account-linking.md` — OIDC account linking
 - `changelog.d/` — changelog fragments
 
 ## Other intentional diffs vs upstream

@@ -114,6 +114,7 @@ A new migration adds tables for clients, codes, PKCE requests, tokens and the se
 
 A spike against v0.4.8 (2026-12-24, `spike/`) ran the flow in memory with a manual confidential client: both secret methods, PKCE, resource binding, refresh, the grace period, reuse after it and redirect checks.
 
+- A loopback redirect matches on any port, including `localhost`.
 - A request without `resource` is granted none. We grant the MCP resource ourselves.
 - `http` loopback redirects are refused unless the client reports application type `native`. Clients with a loopback redirect need that type.
 

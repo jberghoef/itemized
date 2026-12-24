@@ -38,6 +38,7 @@ Settings marked **Editable in UI** can be changed anytime under the **Admin** pa
 | `OIDC_CLIENT_SECRET` | *(empty)* | `secret-value` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |
 | `OIDC_AUTO_PROVISION` | `false` | `true` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |
 | `OIDC_FORCE` | `false` | `true` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |
+| `OIDC_RECOVERY` | `false` | `true` | No | [Linking accounts to single sign-on](../configure/sso-account-linking.md) |
 | `OIDC_SCOPES` | `openid profile email` | `openid profile email groups` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |
 | `OIDC_GROUPS_CLAIM` | `groups` *(when admin group set)* | `entitlements` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |
 | `OIDC_ADMIN_GROUP` | *(disabled)* | `itemized-admins` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |

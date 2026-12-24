@@ -181,3 +181,18 @@ func TestLoopbackAndGrace(t *testing.T) {
 	_, _, _, err = token(p, "post", secret, ref(rt2))
 	t.Log("rest of grant after reuse:", code(err))
 }
+
+func TestLoopbackOtherPort(t *testing.T) {
+	for _, host := range []string{"localhost", "127.0.0.1"} {
+		registered, used := "http://"+host+":8080/callback", "http://"+host+":9000/callback"
+		p, mem := setup(registered)
+		mem.Clients["c"] = native{mem.Clients["c"].(*oauth2.DefaultClient)}
+		c, v, err := authorize(p, used, resource, true)
+		if err == nil {
+			_, _, _, err = token(p, "post", secret, url.Values{"grant_type": {"authorization_code"}, "code": {c}, "redirect_uri": {used}, "code_verifier": {v}})
+		}
+		if err != nil {
+			t.Fatal(host, ": ", code(err))
+		}
+	}
+}

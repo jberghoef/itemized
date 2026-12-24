@@ -6,6 +6,7 @@ import { Bell, KeyRound, Printer, SlidersHorizontal, Sparkles, User as UserIcon,
 import { apiFetch, AppSettings, User } from "../api";
 import { NotificationsCard } from "../components/NotificationsCard";
 import { SectionNavGroup, SectionNavItem, SectionNavLayout } from "../components/SectionNavLayout";
+import { SsoLinkCard } from "../components/settings/SsoLinkCard";
 import { AccountPreferencesPanel } from "../components/settings/AccountPreferencesPanel";
 import { AiClassificationPanel } from "../components/settings/AiClassificationPanel";
 import { ApiTokensPanel } from "../components/settings/ApiTokensPanel";
@@ -137,7 +138,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, demoMode = fal
       )}
 
       {activeTab === "account" && (
-        <AccountPreferencesPanel user={user} demoMode={demoMode} authMode={authMode} onFlash={flash} onError={reportError} />
+        <>
+          <AccountPreferencesPanel user={user} demoMode={demoMode} authMode={authMode} onFlash={flash} onError={reportError} />
+          <SsoLinkCard user={user} demoMode={demoMode} onError={reportError} />
+        </>
       )}
 
       {activeTab === "notifications" && (
