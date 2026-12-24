@@ -30,32 +30,28 @@ The system SHALL publish protected resource metadata (RFC 9728) and authorizatio
 - **WHEN** the Base URL includes a subpath
 - **THEN** both the subpath-relative and the host-root well-known forms resolve
 
-### Requirement: Client registration
-The system SHALL accept Client ID Metadata Documents and Dynamic Client Registration from public clients.
+### Requirement: Manual client management
+The system SHALL let a signed-in user create OAuth clients with a name and redirect URIs, SHALL generate the ID and secret, and SHALL NOT offer automatic registration.
 
-#### Scenario: Metadata document client
-- **WHEN** an authorization request uses an `https` URL as `client_id`
-- **THEN** the system fetches and validates the document and accepts only the redirect URIs listed in it
+#### Scenario: Create a client
+- **WHEN** a user creates a client
+- **THEN** the secret is shown once and only its hash is stored
 
-#### Scenario: Metadata advertises document clients
+#### Scenario: Insecure redirect URI
+- **WHEN** a redirect URI is neither `https` nor `http` on a loopback address
+- **THEN** the system refuses it
+
+#### Scenario: Management with a token
+- **WHEN** a client is listed, created or deleted with an API token or OAuth token
+- **THEN** the system rejects the request
+
+#### Scenario: No registration
 - **WHEN** a client reads the authorization server metadata
-- **THEN** it includes `client_id_metadata_document_supported: true` and lists `none` as a token endpoint authentication method
+- **THEN** it has no registration endpoint and lists `client_secret_post` and `client_secret_basic`
 
-#### Scenario: Native client without optional metadata
-- **WHEN** a client registers only loopback redirect URIs without `application_type` or `token_endpoint_auth_method`
-- **THEN** it is registered as a native public client
-
-#### Scenario: Localhost redirect
-- **WHEN** a registered or metadata document client uses `http://localhost` with any port
-- **THEN** registration and authorization accept it
-
-#### Scenario: Metadata URL points at a private address
-- **WHEN** the `client_id` URL resolves to a special-use address
-- **THEN** the system refuses to fetch it
-
-#### Scenario: Registration is rate limited
-- **WHEN** one address exceeds the registration limit
-- **THEN** the system answers 429
+#### Scenario: Wrong secret
+- **WHEN** a token request carries a wrong or missing secret
+- **THEN** the system answers `invalid_client`
 
 ### Requirement: Authorization with consent
 The system SHALL issue an authorization code only after a signed-in user approves the request, and SHALL require PKCE with `S256`.
@@ -72,48 +68,60 @@ The system SHALL issue an authorization code only after a signed-in user approve
 - **WHEN** an approval is submitted with an API token, an OAuth token or from another origin
 - **THEN** the system rejects it
 
+#### Scenario: Another user's client
+- **WHEN** a signed-in user is asked to approve a client they did not create
+- **THEN** the system refuses and issues no code
+
 #### Scenario: Unregistered redirect URI
 - **WHEN** the redirect URI does not match the client's registration (loopback ports may differ)
 - **THEN** the system shows an error and does not redirect
-
-#### Scenario: Too many pending requests
-- **WHEN** one address or all addresses together reach the pending authorization limit
-- **THEN** the system answers 429 and stores nothing
 
 #### Scenario: Missing PKCE
 - **WHEN** a request has no `S256` code challenge
 - **THEN** the system rejects it
 
 ### Requirement: Token lifecycle
-The system SHALL issue access tokens valid for one hour and rotating refresh tokens valid for at most 30 days from consent, bound to the MCP resource and stored only as signatures.
+The system SHALL issue access tokens valid for one hour and rotating refresh tokens that expire after 30 days without use, bound to the MCP resource and stored only as signatures.
 
 #### Scenario: Refresh
 - **WHEN** a client exchanges a valid refresh token
-- **THEN** it receives a new pair and the old refresh token stops working
+- **THEN** it receives a new pair
+
+#### Scenario: Repeated refresh within the grace period
+- **WHEN** a rotated refresh token is used again within 30 seconds
+- **THEN** the client receives a new pair
 
 #### Scenario: Reused refresh token
-- **WHEN** a rotated refresh token is used again
+- **WHEN** a rotated refresh token is used after the grace period
 - **THEN** the system revokes every token of that grant
 
 #### Scenario: Reused authorization code
 - **WHEN** an authorization code is exchanged twice
 - **THEN** the second exchange fails and the grant is revoked
 
-### Requirement: Revocation
-The system SHALL let a user list and revoke their own connected clients, SHALL let an admin list and revoke any user's, and SHALL remove grants when the user is deleted.
+#### Scenario: Request without a resource
+- **WHEN** a client authorizes without the `resource` parameter
+- **THEN** its tokens are bound to the MCP resource
 
-#### Scenario: Revoke in Settings
-- **WHEN** a user revokes a connected client
+#### Scenario: Another resource
+- **WHEN** a client asks for a resource other than the MCP URL
+- **THEN** the system rejects the request
+
+### Requirement: Revocation
+The system SHALL let a user delete their own clients, SHALL let an admin list and delete any user's, and SHALL remove clients and tokens when the user is deleted.
+
+#### Scenario: Delete a client
+- **WHEN** a user deletes a client
 - **THEN** its next request is rejected with 401
 
-#### Scenario: Admin revokes another user's client
-- **WHEN** an admin revokes a member's connected client
+#### Scenario: Admin deletes another user's client
+- **WHEN** an admin deletes a member's client
 - **THEN** it is rejected with 401 and the account stays
 
 #### Scenario: Member targets another user
-- **WHEN** a member tries to list or revoke another user's client
+- **WHEN** a member tries to list or delete another user's client
 - **THEN** the system rejects it
 
 #### Scenario: Deleted user
 - **WHEN** an admin deletes a user
-- **THEN** that user's grants and tokens are removed
+- **THEN** that user's clients and tokens are removed

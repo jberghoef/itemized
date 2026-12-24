@@ -11,8 +11,8 @@ The system SHALL link an OIDC identity to an existing account by email only when
 - **WHEN** a linked identity signs in without `email_verified`
 - **THEN** sign-in succeeds, matched on issuer and subject
 
-### Requirement: Password changes revoke OAuth grants
-The system SHALL revoke a user's OAuth grants, codes and tokens in the same transaction as a password change or an admin password reset. Logout SHALL NOT revoke them.
+### Requirement: Password changes revoke OAuth tokens
+The system SHALL revoke a user's OAuth codes and tokens in the same transaction as a password change or an admin password reset. Logout SHALL NOT revoke them.
 
 #### Scenario: Admin resets a password
 - **WHEN** an admin resets a user's password

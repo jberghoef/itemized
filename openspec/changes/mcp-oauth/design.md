@@ -6,22 +6,29 @@
 - Web login already covers local passwords and OIDC, including forced OIDC, auto-provisioning and admin group sync.
 - `auth.IsAPITokenAuth` marks API token requests. Routes use it to withhold sensitive custom field values and to refuse changes to field definitions.
 - SQLite runs with one open connection.
-- The pairing flow (`/pair/:code`) already has an approve/deny page with rate limiting.
 
 See proposal.md for motivation. The protocol reference is the MCP authorization specification, revision 2026-07-28.
+
+The first clients to support:
+
+- claude.ai custom connectors, with "Your own OAuth client" ([help article](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp))
+- Home Assistant's `mcp` integration, with application credentials (read from the development branch on 2026-12-24)
+
+Claude Code also takes a client ID and secret (`--client-id`, `--client-secret`, `--callback-port`).
 
 ## Goals / Non-Goals
 
 **Goals:**
-- A user connects an MCP client with only the MCP URL
+- A user connects an MCP client with the MCP URL, a client ID and a secret
 - Works with any identity provider that works for web login today, and with local accounts
 - No configuration needed at the identity provider
 
 **Non-Goals:**
+- Dynamic Client Registration and Client ID Metadata Documents
 - OAuth for `/api/`
 - Accepting tokens issued by an external provider
 - Scopes per tool
-- Home Assistant mode and demo mode
+- Home Assistant add-on mode and demo mode
 
 ## Decisions
 
@@ -29,15 +36,15 @@ See proposal.md for motivation. The protocol reference is the MCP authorization 
 
 itemized is both resource server and authorization server. The identity provider only signs people in.
 
-*Rejected:* validating provider tokens (opaque tokens, per-application issuers and pairwise `sub` values differ per provider), and proxying to the provider's OAuth endpoints (still depends on its registration support).
+*Rejected:* validating provider tokens with a client registered at the provider (token format, per-application issuers and pairwise `sub` values differ per provider, and local accounts could not use it).
 
 ### 2. Library: authelia.com/provider/oauth2 v0.4.8
 
-It covers PKCE, refresh rotation, revocation, RFC 7591, CIMD, RFC 8707, RFC 8414, RFC 9207 and RFC 9728, and leaves storage, login and consent to us. Start from its OAuth 2.1 profile and run `ValidateOAuth21Profile` in a test.
+It covers PKCE, refresh rotation with a grace period, revocation, RFC 8707, RFC 8414, RFC 9207 and RFC 9728, and leaves storage, login and consent to us. Start from its OAuth 2.1 profile and run `ValidateOAuth21Profile` in a test.
 
-Risks: it is v0.x with effectively one maintainer, CIMD was added on 2026-11-05, and it requires Go 1.27. The Go vulnerability database listed no entry for this module on 2026-12-24. Keep all imports in `internal/oauth/` so a replacement stays local.
+Risks: it is v0.x with effectively one maintainer and requires Go 1.27. The Go vulnerability database listed no entry for this module on 2026-12-24. Keep all imports in `internal/oauth/` so a replacement stays local.
 
-*Rejected:* `ory/fosite` (no commits since July 2025), `zitadel/oidc` (no registration or CIMD server support found), `giantswarm/mcp-oauth` (built around an upstream provider, no SQLite store, heavy dependencies).
+*Rejected:* `zitadel/oidc` (a full OpenID provider with signing keys, and its authorization code flow does not carry the resource indicator), `ory/fosite` (no commits since July 2025), `giantswarm/mcp-oauth` (built around an upstream provider, no SQLite store, heavy dependencies).
 
 ### 3. Opt-in, with a fixed issuer
 
@@ -53,69 +60,71 @@ Relative to the Base URL:
 
 - `/.well-known/oauth-protected-resource/mcp`
 - `/.well-known/oauth-authorization-server`
-- `/oauth/authorize`, `/oauth/token`, `/oauth/register`, `/oauth/revoke`
+- `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`
+
+The metadata lists `client_secret_post` and `client_secret_basic`, and no registration endpoint. Home Assistant sends the secret in the body.
 
 With a subpath, RFC 8414 and RFC 9728 put the well-known segment before the subpath, at the host root (`/.well-known/oauth-authorization-server/itemized`). itemized serves those forms too, and the docs say the reverse proxy must forward them.
 
 A 401 from `/mcp` carries `WWW-Authenticate: Bearer resource_metadata="...", scope="mcp"`.
 
-### 5. Consent in the web app
+### 5. Clients are created by hand
 
-`/oauth/authorize` validates the request, keeps it in memory for 10 minutes and redirects to `/oauth/consent/:id`. The existing login screen handles signed-out users. The page shows the client name, the redirect host and the signed-in user, with a warning for loopback redirects.
+A signed-in user creates a client in Settings with a name and one or more redirect URIs. itemized generates the ID and secret and shows the secret once. Only a hash is stored. Managing clients needs a web session, not an API or OAuth token.
 
-Anyone can create a pending request, so the store is bounded like the pairing store: at most 100 entries, at most 5 per client IP, 2 KB per `state`, and the endpoint is rate limited per IP. A full store refuses new requests with 429.
+A client belongs to its creator, and only the creator can approve it. Otherwise someone could create a client, have an admin approve it and receive admin tokens. A shared connector on a Claude Team plan therefore only works for the person who created the client.
 
-Approval is a `POST` that requires a session cookie (never an API or OAuth token) and a same-origin request. Consent is asked on every authorization.
+Settings offers these redirect URIs as presets:
 
-### 6. Tokens and clients
+- claude.ai: `https://claude.ai/api/mcp/auth_callback`
+- Home Assistant: `https://my.home-assistant.io/redirect/oauth`
+- Claude Code: `http://localhost:<port>/callback`
 
-- One scope, `mcp`. PKCE `S256` is required.
+A redirect URI must be `https`, or `http` on a loopback address. So a Home Assistant instance without the My Home Assistant integration needs to be reachable over `https`.
+
+### 6. Consent in the web app
+
+`/oauth/authorize` validates the request and redirects to `/oauth/consent` with the same query. The existing login screen handles signed-out users. The page shows the client name, the redirect host and the signed-in user, with a warning for loopback redirects.
+
+Approval is a `POST` that carries the query, which is validated again. It requires a session cookie and a same-origin request. Consent is asked on every authorization. Nothing is stored before approval.
+
+### 7. Tokens
+
+- One scope, `mcp`. PKCE `S256` is required, also with a secret.
 - Tokens are opaque HMAC tokens with the prefix `ito_` (`ito_at_`, `ito_rt_`, `ito_ac_`), which must not start with the API token prefix `itm_`. Only signatures are stored. The HMAC secret is generated once and kept in its own table, not in `settings`.
-- Access tokens last 1 hour. Refresh tokens rotate, with a 30 day limit from consent, matching web sessions.
-- Using a rotated refresh token again revokes the grant. There is no grace period: the library applies one only to confidential or sender-constrained clients, and MCP clients are public without DPoP. A client that refreshes twice at once, or retries after a lost response, has to authorize again. We accept that over widening the replay window.
-- Refresh tokens are issued without requiring `offline_access`.
-- Every token is bound to the resource `<Base URL>/mcp`.
-- CIMD documents are fetched with the library's special-use address guard. Registration is anonymous and rate limited per IP, and unused registrations are removed after 24 hours.
+- Every grant is bound to `<Base URL>/mcp`, whether or not the client sends `resource`. Another resource is refused.
+- Access tokens last 1 hour. Refresh tokens rotate and are issued without `offline_access`.
+- A refresh token expires after 30 days without use. There is no limit from consent, so Home Assistant keeps working unattended.
+- A rotated refresh token stays usable for 30 seconds, for concurrent or retried requests. Using it after that revokes the grant.
+- The token endpoint is rate limited per IP.
 
-### 7. Authentication on /mcp
+### 8. Authentication on /mcp
 
 Bearer tokens starting with `ito_at_` are looked up as OAuth access tokens. Everything else, including `itm_` tokens, bearer session tokens and cookies, takes the current path. A valid one loads the user from the database (so role changes apply at once) and sets both `WithAuth` and `WithAPITokenAuth(true)`. The latter keeps sensitive custom fields hidden. `/api/` rejects OAuth tokens.
 
-### 8. Extensions the library needs
-
-A spike against v0.4.8 (2026-12-24, `spike/`) ran registration, authorization with PKCE, code exchange, refresh and refresh reuse in memory. It used a copy of Claude Code's metadata document, which declares `http://localhost/callback` and `http://127.0.0.1/callback` as a `native` client.
-
-Without our code, registration rejects that document and every loopback DCR request: an omitted `application_type` means `web`, and `http://localhost` is refused for `web` and `native` alike. With the extensions below every flow passed on both paths.
-
-- Redirect validator: wrap the library's validator (`NewLocalValidator` for DCR, `NewLocalMetadataDocumentValidator` for CIMD). It validates a copy of the metadata with host `localhost` rewritten to `127.0.0.1`, and stores what the client sent. Authorization-time matching needs nothing: the library already accepts `localhost` on any port for native clients. Replacing the DCR validator list drops the library's default rejection of `sector_identifier_uri`, so the wrapper must reject it itself.
-- Registration defaults (metadata strategy, chaining the default one): only loopback redirect URIs and no `application_type` means `native`; no `token_endpoint_auth_method` means `none`.
-- Scope grant: set `scope` to `mcp` for DCR clients (metadata strategy) and CIMD clients (`cimd.Config.Filter`). Otherwise `scope=mcp` is refused.
-- Open registration: the library's endpoint strategy always demands an access token. Implement `ClientRegistrationEndpointAuthStrategy` to allow registration and refuse client management (RFC 7592).
-- Config: `RefreshTokenScopes: []string{}` issues refresh tokens without `offline_access`. `RFC7591ClientRegistrationScopes` must not contain `mcp`, or it is stripped from every client.
-
-A reused refresh token and the rest of its grant both return `invalid_grant`, which Claude expects.
-
-RFC 8252 section 8.3 discourages `localhost` because another process or a changed hosts file can intercept it. PKCE and the consent screen limit that.
-
 ### 9. Revocation
 
-A user revokes their own connected clients in Settings. An admin can revoke any user's under Users & SSO, without deleting the account. Grants are also revoked when a password changes (`Service.UpdateAccount` with a new password, `Service.ResetPassword`), in the same transaction, and cascade when a user is deleted. Logout does not revoke: the client is a separate connection.
+A user deletes their clients in Settings. An admin can delete any user's under Users & SSO, without deleting the account. Deleting a client removes its tokens. A password change (`Service.UpdateAccount` with a new password) or reset (`Service.ResetPassword`) removes a user's tokens in the same transaction and keeps the clients. Deleting a user removes both. Logout does not revoke.
 
 ### 10. Storage
 
-A new migration adds tables for clients, CIMD cache, codes, PKCE requests, tokens, grants and the secret. Rows belonging to a user cascade on delete. With one SQLite connection, the store must implement the library's `Transactional` interface and run every query inside an open transaction on that transaction, or it deadlocks.
+A new migration adds tables for clients, codes, PKCE requests, tokens and the secret. Rows belonging to a user cascade on delete. With one SQLite connection, the store must implement the library's `Transactional` interface and run every query inside an open transaction on that transaction, or it deadlocks.
+
+### 11. What the library needs from us
+
+A spike against v0.4.8 (2026-12-24, `spike/`) ran the flow in memory with a manual confidential client: both secret methods, PKCE, resource binding, refresh, the grace period, reuse after it and redirect checks.
+
+- A request without `resource` is granted none. We grant the MCP resource ourselves.
+- `http` loopback redirects are refused unless the client reports application type `native`. Clients with a loopback redirect need that type.
 
 ## Risks
 
 - A flaw here exposes a household's inventory to the internet. The feature is opt-in, and `/security-review` is part of verification.
-- Provider-side account removal does not reach existing grants until the 30 day limit. An admin can revoke the grant, reset the password or delete the user.
+- Without a limit from consent, a client in use keeps access indefinitely. Removing someone at the identity provider does not reach it. An admin has to delete the client, reset the password or delete the user.
 
 ## Open Questions
 
-Not covered by the spike, and checked by task 1.2 against real clients:
+Checked by task 1.2 against the real clients:
 
-- Do claude.ai and Claude Code complete the flow over the network? Anthropic publishes no metadata document for claude.ai's hosted flow, so it may use DCR.
-- Does either client refresh concurrently? Claude's documentation does not say.
-- Discovery metadata, resource binding (RFC 8707), the SQLite store and the special-use address guard.
-
-Claude only uses CIMD when the metadata has `client_id_metadata_document_supported: true` and lists `none` in `token_endpoint_auth_methods_supported` ([connector authentication](https://claude.com/docs/connectors/building/authentication)).
+- Do claude.ai and the released Home Assistant version complete the flow over the network?
+- Do they accept these metadata documents and refresh as expected?
