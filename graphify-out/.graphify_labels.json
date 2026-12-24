@@ -9,10 +9,8 @@
   "19": "Release Tooling",
   "20": "Web Package Dependencies",
   "22": "CI Deploy Workflows",
-  "23": "Barcode Scanner Overlay",
   "25": "Scanner Drawer & Due Dates",
   "26": "Shopping Page & Label Printing",
-  "27": "UPC Lookup",
   "28": "Stores & Event Brokers",
   "29": "Currency & Price History",
   "30": "Shopping List Tests",
@@ -22,6 +20,5 @@
   "34": "Update Metrics Worker",
   "35": "Docs Check & Generation",
   "36": "Products Page & Scroll Restore",
-  "37": "Web API Types",
-  "38": "Receipt Upload Tests"
+  "37": "Web API Types"
 }
