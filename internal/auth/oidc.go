@@ -249,12 +249,14 @@ func (m *OIDCManager) BeginAuth(ctx context.Context, cfg OIDCConfig, sessionKind
 }
 
 type OIDCResult struct {
-	Issuer      string
-	Subject     string
-	Email       string
-	Groups      []string
-	SessionKind string
-	Next        string
+	Issuer  string
+	Subject string
+	Email   string
+	// EmailVerified is the ID token's email_verified claim.
+	EmailVerified bool
+	Groups        []string
+	SessionKind   string
+	Next          string
 }
 
 func (m *OIDCManager) CompleteAuth(ctx context.Context, cfg OIDCConfig, state, code string) (*OIDCResult, error) {
@@ -309,6 +311,8 @@ func (m *OIDCManager) CompleteAuth(ctx context.Context, cfg OIDCConfig, state, c
 
 	var claims struct {
 		Email string `json:"email"`
+		// Some providers (e.g. AWS Cognito) send this as a string.
+		EmailVerified any `json:"email_verified"`
 	}
 	_ = idToken.Claims(&claims)
 
@@ -338,12 +342,13 @@ func (m *OIDCManager) CompleteAuth(ctx context.Context, cfg OIDCConfig, state, c
 	}
 
 	return &OIDCResult{
-		Issuer:      idToken.Issuer,
-		Subject:     idToken.Subject,
-		Email:       claims.Email,
-		Groups:      groups,
-		SessionKind: pending.Kind,
-		Next:        SanitizeNextPath(pending.Next),
+		Issuer:        idToken.Issuer,
+		Subject:       idToken.Subject,
+		Email:         claims.Email,
+		EmailVerified: claims.EmailVerified == true || claims.EmailVerified == "true",
+		Groups:        groups,
+		SessionKind:   pending.Kind,
+		Next:          SanitizeNextPath(pending.Next),
 	}, nil
 }
 

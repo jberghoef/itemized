@@ -1433,13 +1433,14 @@ func TestOIDCScopesAndAdminGroupCallbackFlow(t *testing.T) {
 			now := time.Now().UTC()
 			header, _ := json.Marshal(map[string]any{"alg": "RS256", "typ": "JWT", "kid": kid})
 			payload, _ := json.Marshal(map[string]any{
-				"iss":          idp.URL,
-				"sub":          currentSub,
-				"aud":          "itemized-client",
-				"iat":          now.Unix(),
-				"exp":          now.Add(10 * time.Minute).Unix(),
-				"email":        currentEmail,
-				"entitlements": currentGroups,
+				"iss":            idp.URL,
+				"sub":            currentSub,
+				"aud":            "itemized-client",
+				"iat":            now.Unix(),
+				"exp":            now.Add(10 * time.Minute).Unix(),
+				"email":          currentEmail,
+				"email_verified": true,
+				"entitlements":   currentGroups,
 			})
 			signingInput := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
 			digest := sha256.Sum256([]byte(signingInput))

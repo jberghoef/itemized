@@ -54,6 +54,8 @@ Under **Settings → Users & SSO → OIDC Single Sign-On (Optional)**, enter you
 
 When itemized runs beneath a static subpath, `BASE_URL` must include that subpath (for example `https://home.example.com/itemized`) so the registered redirect URI matches the public URL. OIDC is not available in `AUTH_MODE=home_assistant`, and it is not guaranteed behind Home Assistant's dynamic Ingress prefixes with local authentication because each session receives a different callback URL; use a stable direct subpath for OIDC.
 
+On a first OIDC sign-in, itemized links to an existing account with the same email only if the ID token contains `email_verified: true`. authentik sends `false` by default: replace its `email` scope mapping with one that returns `true`, and only do so if users cannot set their own unverified address. Linked accounts are not affected.
+
 Once Issuer URL and Client ID are set, you can optionally configure:
 
 - **OIDC Scopes** (defaults to `openid profile email`; `openid` is always included) to request extra scopes such as `groups` or `entitlements`.

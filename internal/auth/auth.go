@@ -39,6 +39,7 @@ var (
 	ErrAlreadyInitialized = errors.New("application already initialized")
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrUnauthorized       = errors.New("unauthorized")
+	ErrEmailNotVerified   = fmt.Errorf("%w: email not verified by identity provider", ErrUnauthorized)
 	ErrForbidden          = errors.New("forbidden")
 	ErrUserNotFound       = errors.New("user not found")
 	ErrDuplicateEmail     = errors.New("email already in use")
@@ -793,6 +794,9 @@ type OIDCUserOptions struct {
 	AutoProvision bool
 	SyncRole      bool
 	Role          string
+	// EmailVerified reports that the provider asserted email_verified for the
+	// email. Without it an identity is never linked to an account by email.
+	EmailVerified bool
 }
 
 // OIDCUserResult holds the resolved user and whether last-admin protection
@@ -806,6 +810,9 @@ type OIDCUserResult struct {
 // 1. Exact match on (oidc_issuer, oidc_subject).
 // 2. Match by verified email -> links (oidc_issuer, oidc_subject) to that existing user.
 // 3. If autoProvision is true, creates a new member user (or admin if DB is empty).
+//
+// This wrapper carries no email_verified assertion, so step 2 returns
+// ErrEmailNotVerified. Use FindOrLinkOIDCUserWithOptions to link.
 func (s *Service) FindOrLinkOIDCUser(ctx context.Context, issuer, subject, email string, autoProvision bool) (*User, error) {
 	res, err := s.FindOrLinkOIDCUserWithOptions(ctx, issuer, subject, email, OIDCUserOptions{
 		AutoProvision: autoProvision,
@@ -881,6 +888,9 @@ func (s *Service) FindOrLinkOIDCUserWithOptions(ctx context.Context, issuer, sub
 	if normEmail != "" {
 		err = tx.QueryRowContext(ctx, `SELECT id, role FROM users WHERE email = ?`, normEmail).Scan(&id, &currentRole)
 		if err == nil {
+			if !opts.EmailVerified {
+				return nil, ErrEmailNotVerified
+			}
 			nextRole, _, demotionSkipped, err := resolveSyncedRole(currentRole)
 			if err != nil {
 				return nil, err

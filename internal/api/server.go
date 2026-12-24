@@ -997,6 +997,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	opts := auth.OIDCUserOptions{
 		AutoProvision: cfg.AutoProvision,
+		EmailVerified: res.EmailVerified,
 	}
 	if cfg.AdminGroupEnabled() {
 		opts.SyncRole = true
@@ -1008,6 +1009,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	userRes, err := s.Auth.FindOrLinkOIDCUserWithOptions(r.Context(), res.Issuer, res.Subject, res.Email, opts)
 	if err != nil {
+		log.Printf("oidc: resolve account: %v", err)
 		writeError(w, http.StatusForbidden, "no matching household account")
 		return
 	}

@@ -251,11 +251,24 @@ func TestOIDCUserLinkingAndAutoProvision(t *testing.T) {
 		t.Fatalf("SetupAdmin: %v", err)
 	}
 
-	// Link by email on first OIDC login.
-	linked, err := svc.FindOrLinkOIDCUser(ctx, "https://idp.local", "sub-123", "alice@example.com", false)
-	if err != nil {
-		t.Fatalf("FindOrLinkOIDCUser link: %v", err)
+	// An unverified email never links to an existing account, with or without auto-provisioning.
+	for _, autoProvision := range []bool{false, true} {
+		_, err := svc.FindOrLinkOIDCUser(ctx, "https://idp.local", "sub-123", "alice@example.com", autoProvision)
+		if !errors.Is(err, ErrEmailNotVerified) || !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("expected ErrEmailNotVerified, got %v", err)
+		}
 	}
+	unlinked, err := svc.GetUser(ctx, u.ID)
+	if err != nil || unlinked.OIDCSubject != nil {
+		t.Fatalf("expected account to stay unlinked, got %+v err=%v", unlinked, err)
+	}
+
+	// Link by verified email on first OIDC login.
+	res, err := svc.FindOrLinkOIDCUserWithOptions(ctx, "https://idp.local", "sub-123", "alice@example.com", OIDCUserOptions{EmailVerified: true})
+	if err != nil {
+		t.Fatalf("link by verified email: %v", err)
+	}
+	linked := res.User
 	if linked.ID != u.ID || linked.OIDCSubject == nil || *linked.OIDCSubject != "sub-123" {
 		t.Fatalf("expected linked user, got %+v", linked)
 	}
@@ -352,8 +365,9 @@ func TestOIDCRoleSyncAndLastAdminGuard(t *testing.T) {
 		t.Fatalf("CreateUser: %v", err)
 	}
 	linkedPromoted, err := svc.FindOrLinkOIDCUserWithOptions(ctx, "https://idp.local", "sub-second", "second@example.com", OIDCUserOptions{
-		SyncRole: true,
-		Role:     RoleAdmin,
+		SyncRole:      true,
+		EmailVerified: true,
+		Role:          RoleAdmin,
 	})
 	if err != nil {
 		t.Fatalf("email link promote: %v", err)
@@ -392,8 +406,9 @@ func TestOIDCRoleSyncAndLastAdminGuard(t *testing.T) {
 		t.Fatalf("demote second: %v", err)
 	}
 	linkedProtected, err := svc.FindOrLinkOIDCUserWithOptions(ctx, "https://idp.local", "sub-fourth", "fourth@example.com", OIDCUserOptions{
-		SyncRole: true,
-		Role:     RoleMember,
+		SyncRole:      true,
+		EmailVerified: true,
+		Role:          RoleMember,
 	})
 	if err != nil {
 		t.Fatalf("email link last admin: %v", err)
