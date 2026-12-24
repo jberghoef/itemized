@@ -1,0 +1,288 @@
+package spike
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"authelia.com/provider/oauth2"
+	"authelia.com/provider/oauth2/compose"
+	"authelia.com/provider/oauth2/handler/cimd"
+	"authelia.com/provider/oauth2/handler/rfc7591"
+	"authelia.com/provider/oauth2/storage"
+	"github.com/hashicorp/go-retryablehttp"
+)
+
+const issuer = "https://itemized.example.com"
+
+// ---- extension points under test ----
+
+func asIP(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.Hostname() != "localhost" || u.User != nil {
+		return raw
+	}
+	host := "127.0.0.1"
+	if p := u.Port(); p != "" {
+		host += ":" + p
+	}
+	u.Host = host
+	return u.String()
+}
+
+// validator validates a copy with localhost rewritten, leaving the stored metadata as sent.
+type validator struct {
+	inner oauth2.ClientRegistrationValidator
+}
+
+func (v validator) ValidateClientRegistrationMetadata(ctx context.Context, c oauth2.Client, m *oauth2.ClientRegistrationMetadata) error {
+	cp := *m
+	cp.RedirectURIs = make([]string, len(m.RedirectURIs))
+	for i, r := range m.RedirectURIs {
+		cp.RedirectURIs[i] = asIP(r)
+	}
+	return v.inner.ValidateClientRegistrationMetadata(ctx, c, &cp)
+}
+
+// defaults fills native/none for loopback-only registrations.
+type defaults struct {
+	inner oauth2.ClientRegistrationMetadataStrategy
+}
+
+func (d defaults) FilterClientRegistrationMetadata(ctx context.Context, c oauth2.Client, m *oauth2.ClientRegistrationMetadata) error {
+	m.Scope = "mcp"
+	loop := len(m.RedirectURIs) > 0
+	for _, r := range m.RedirectURIs {
+		u, err := url.Parse(asIP(r))
+		loop = loop && err == nil && u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1")
+	}
+	if loop && m.ApplicationType == "" {
+		m.ApplicationType = "native"
+	}
+	if m.TokenEndpointAuthMethod == "" {
+		m.TokenEndpointAuthMethod = "none"
+	}
+	return d.inner.FilterClientRegistrationMetadata(ctx, c, m)
+}
+
+// openRegistration lets anyone register, and refuses client management (RFC 7592).
+type openRegistration struct{}
+
+func (openRegistration) AuthenticateClientRegistrationRequest(_ context.Context, _ *http.Request, id string) (oauth2.Requester, error) {
+	if id != "" {
+		return nil, oauth2.ErrRequestUnauthorized
+	}
+	return nil, nil
+}
+
+// grantScope is the operator grant for metadata document clients, which declare no scope.
+type grantScope struct{}
+
+func (grantScope) FilterClientRegistrationMetadata(_ context.Context, _ oauth2.Client, m *oauth2.ClientRegistrationMetadata) error {
+	m.Scope = "mcp"
+	return nil
+}
+
+// claudeCodeDoc mirrors https://claude.ai/oauth/claude-code-client-metadata as fetched on 2026-12-24.
+func claudeCodeDoc(id string) map[string]any {
+	return map[string]any{
+		"client_id": id, "client_name": "Claude Code", "client_uri": "https://claude.ai",
+		"redirect_uris":  []string{"http://localhost/callback", "http://127.0.0.1/callback"},
+		"grant_types":    []string{"authorization_code", "refresh_token"},
+		"response_types": []string{"code"}, "application_type": "native",
+		"token_endpoint_auth_method": "none",
+	}
+}
+
+type env struct {
+	p     oauth2.Provider
+	docID string
+}
+
+func newEnv(t *testing.T, patched bool) env {
+	var docURL string
+	doc := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(claudeCodeDoc(docURL))
+	}))
+	t.Cleanup(doc.Close)
+	docURL = doc.URL + "/oauth/client"
+
+	config := &oauth2.Config{
+		Issuer:                                issuer,
+		GlobalSecret:                          []byte("global-secret-global-secret-global-secret"),
+		RFC7591ClientRegistrationGlobalSecret: []byte("register-secret-register-secret-register"),
+		EndpointURLs: oauth2.EndpointURLs{
+			Authorization: issuer + "/oauth/authorize", Token: issuer + "/oauth/token", Registration: issuer + "/oauth/register",
+		},
+		RFC7591ClientRegistrationStrategy:             rfc7591.NewDefaultClientRegistrationStrategy(),
+		RFC7591ClientRegistrationEndpointAuthStrategy: openRegistration{},
+		ScopeStrategy:        oauth2.ExactScopeStrategy,
+		TokenEntropy:         32,
+		RefreshTokenScopes:   []string{},
+		AccessTokenLifespan:  time.Hour,
+		RefreshTokenLifespan: 30 * 24 * time.Hour,
+	}
+	compose.ApplyOAuth21Profile(config)
+
+	mem := storage.NewMemoryStore()
+	hc := retryablehttp.NewClient()
+	hc.HTTPClient = doc.Client() // test only: the real setup uses the special-use address guard
+	hc.Logger = nil
+	rc := cimd.Config{
+		Storage: mem, HTTPClient: hc, ValidatorConfig: config,
+		Filter: grantScope{}, Scopes: []string{"mcp"}, GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"},
+	}
+	if patched {
+		rc.Validators = []oauth2.ClientRegistrationValidator{validator{rfc7591.NewLocalMetadataDocumentValidator(config)}}
+		config.RFC7591ClientRegistrationValidators = []oauth2.ClientRegistrationValidator{validator{rfc7591.NewLocalValidator(config)}}
+		config.RFC7591ClientRegistrationMetadataStrategy = defaults{rfc7591.NewDefaultClientRegistrationMetadataStrategy(config)}
+	}
+	resolver, err := cimd.NewResolver(rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.ClientIDMetadataDocumentResolver = resolver
+
+	p := compose.Compose(config, mem, compose.NewOAuth2HMACStrategy(config),
+		compose.OAuth2AuthorizeExplicitFactory, compose.OAuth2RefreshTokenGrantFactory,
+		compose.OAuth2PKCEFactory, compose.RFC7591ClientRegistrationFactory)
+	return env{p, docURL}
+}
+
+func detail(err error) string {
+	e := oauth2.ErrorToRFC6749Error(err)
+	return fmt.Sprintf("%s: %s %s", e.ErrorField, e.HintField, e.DebugField)
+}
+
+func (e env) register(body string) (string, []string, error) {
+	ctx := context.Background()
+	r := httptest.NewRequest(http.MethodPost, issuer+"/oauth/register", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	req, err := e.p.NewRFC7591ClientRegistrationRequest(ctx, r)
+	if err != nil {
+		return "", nil, err
+	}
+	resp, err := e.p.NewRFC7591ClientRegistrationResponse(ctx, req)
+	if err != nil {
+		return "", nil, err
+	}
+	w := httptest.NewRecorder()
+	e.p.WriteRFC7591ClientRegistrationResponse(ctx, w, req, resp)
+	var out struct {
+		ClientID string   `json:"client_id"`
+		URIs     []string `json:"redirect_uris"`
+		Method   string   `json:"token_endpoint_auth_method"`
+		AppType  string   `json:"application_type"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	return out.ClientID, append(out.URIs, "method="+out.Method, "type="+out.AppType), nil
+}
+
+var verifier string
+
+var flows int
+
+func (e env) authorize(clientID, redirect string) (string, error) {
+	ctx := context.Background()
+	flows++
+	verifier = fmt.Sprintf("verifier-verifier-verifier-verifier-verifier-%d", flows)
+	sum := sha256.Sum256([]byte(verifier))
+	q := url.Values{
+		"client_id": {clientID}, "redirect_uri": {redirect}, "response_type": {"code"}, "scope": {"mcp"},
+		"state": {"state-state-state"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])},
+		"code_challenge_method": {"S256"},
+	}
+	ar, err := e.p.NewAuthorizeRequest(ctx, httptest.NewRequest(http.MethodGet, issuer+"/oauth/authorize?"+q.Encode(), nil))
+	if err != nil {
+		return "", err
+	}
+	ar.GrantScope("mcp")
+	resp, err := e.p.NewAuthorizeResponse(ctx, ar, &oauth2.DefaultSession{Subject: "1"})
+	if err != nil {
+		return "", err
+	}
+	return resp.GetCode(), nil
+}
+
+func (e env) token(form url.Values) (string, string, error) {
+	ctx := context.Background()
+	r := httptest.NewRequest(http.MethodPost, issuer+"/oauth/token", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	ar, err := e.p.NewAccessRequest(ctx, r, &oauth2.DefaultSession{})
+	if err != nil {
+		return "", "", err
+	}
+	resp, err := e.p.NewAccessResponse(ctx, ar)
+	if err != nil {
+		return "", "", err
+	}
+	refresh, _ := resp.ToMap()["refresh_token"].(string)
+	return resp.GetAccessToken(), refresh, nil
+}
+
+func (e env) flow(t *testing.T, label, clientID, redirect string) {
+	code, err := e.authorize(clientID, redirect)
+	if err != nil {
+		t.Logf("  %s authorize %s: FAIL %s", label, redirect, detail(err))
+		return
+	}
+	_, refresh, err := e.token(url.Values{"grant_type": {"authorization_code"}, "code": {code}, "client_id": {clientID}, "redirect_uri": {redirect}, "code_verifier": {verifier}})
+	if err != nil {
+		t.Logf("  %s token %s: FAIL %s", label, redirect, detail(err))
+		return
+	}
+	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}, "client_id": {clientID}}
+	_, next, err := e.token(form)
+	if err != nil {
+		t.Logf("  %s refresh: FAIL (issued=%v) %s", label, refresh != "", detail(err))
+		return
+	}
+	_, _, reuse := e.token(form)
+	_, _, after := e.token(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {next}, "client_id": {clientID}})
+	t.Logf("  %s %s: OK; reuse=%s after=%s", label, redirect, oauth2.ErrorToRFC6749Error(reuse).ErrorField, oauth2.ErrorToRFC6749Error(after).ErrorField)
+}
+
+func TestSpike(t *testing.T) {
+	cases := []struct{ name, body string }{
+		{"localhost, native, none", `{"redirect_uris":["http://localhost/callback"],"application_type":"native","token_endpoint_auth_method":"none","grant_types":["authorization_code","refresh_token"]}`},
+		{"127.0.0.1, no type, no method", `{"redirect_uris":["http://127.0.0.1/callback"],"grant_types":["authorization_code","refresh_token"]}`},
+		{"localhost, no type, no method", `{"redirect_uris":["http://localhost/callback"],"grant_types":["authorization_code","refresh_token"]}`},
+		{"claude.ai https", `{"redirect_uris":["https://claude.ai/api/mcp/auth_callback"],"grant_types":["authorization_code","refresh_token"]}`},
+		{"MUST FAIL: http remote host", `{"redirect_uris":["http://evil.example/callback"],"application_type":"native","token_endpoint_auth_method":"none"}`},
+		{"MUST FAIL: localhost lookalike", `{"redirect_uris":["http://localhost.evil.example/callback"],"application_type":"native","token_endpoint_auth_method":"none"}`},
+	}
+	for _, patched := range []bool{false, true} {
+		t.Logf("=== wrapper=%v", patched)
+		e := newEnv(t, patched)
+		for _, c := range cases {
+			id, got, err := e.register(c.body)
+			if err != nil {
+				t.Logf("DCR %s: rejected: %s", c.name, detail(err))
+				continue
+			}
+			t.Logf("DCR %s: registered %v", c.name, got)
+			switch {
+			case strings.HasPrefix(c.name, "claude.ai"):
+				e.flow(t, "DCR", id, "https://claude.ai/api/mcp/auth_callback")
+			case strings.HasPrefix(c.name, "localhost"):
+				e.flow(t, "DCR", id, "http://localhost:3118/callback")
+			case strings.HasPrefix(c.name, "127"):
+				e.flow(t, "DCR", id, "http://127.0.0.1:5000/callback")
+			}
+		}
+		t.Log("CIMD Claude Code document:")
+		e.flow(t, "CIMD", e.docID, "http://localhost:3118/callback")
+		e.flow(t, "CIMD", e.docID, "http://127.0.0.1:4000/callback")
+		e.flow(t, "CIMD must fail: other path", e.docID, "http://localhost:3118/other")
+		e.flow(t, "CIMD must fail: other host", e.docID, "http://evil.example/callback")
+	}
+}

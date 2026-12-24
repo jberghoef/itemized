@@ -37,6 +37,10 @@ The system SHALL accept Client ID Metadata Documents and Dynamic Client Registra
 - **WHEN** an authorization request uses an `https` URL as `client_id`
 - **THEN** the system fetches and validates the document and accepts only the redirect URIs listed in it
 
+#### Scenario: Metadata advertises document clients
+- **WHEN** a client reads the authorization server metadata
+- **THEN** it includes `client_id_metadata_document_supported: true` and lists `none` as a token endpoint authentication method
+
 #### Scenario: Native client without optional metadata
 - **WHEN** a client registers only loopback redirect URIs without `application_type` or `token_endpoint_auth_method`
 - **THEN** it is registered as a native public client

@@ -7,13 +7,14 @@
 ## 1. Prove the Approach
 
 - [ ] 1.1 Bump Go to 1.27 (`go.mod`, `Dockerfile`) and add `authelia.com/provider/oauth2` v0.4.8. Check CI passes.
-- [ ] 1.2 Throwaway spike with in-memory storage: connect claude.ai and Claude Code through CIMD and through DCR. Test loopback redirects with `localhost` and `127.0.0.1` on both registration paths, and a DCR request without `application_type` or auth method. Confirm that refresh tokens are issued without `offline_access`, and note whether either client refreshes concurrently. Stop and revisit design decision 2 if this fails.
+- [x] 1.2a In-memory spike of the library with loopback redirects, registration, code, refresh and reuse (design decision 8, `spike/`).
+- [ ] 1.2 Throwaway server with in-memory storage and the spike's extensions: connect claude.ai and Claude Code through CIMD and through DCR. Record which registration path each uses and whether either refreshes concurrently. Stop and revisit design decision 2 if this fails.
 - [ ] 1.3 Re-check the module's security advisories and release notes before pinning.
 
 ## 2. Storage and Provider
 
 - [ ] 2.1 Add the migration and `internal/oauth/` SQLite storage, including transactions on the single connection. Test code replay, refresh reuse, issuer mismatch and cascade on user delete.
-- [ ] 2.2 Configure the provider (OAuth 2.1 profile, lifetimes, `ito_` token prefix, resource binding, guarded CIMD client, registration defaults and localhost handling). Test `ValidateOAuth21Profile`.
+- [ ] 2.2 Configure the provider (OAuth 2.1 profile, lifetimes, `ito_` token prefix, resource binding, guarded CIMD client, the extensions in design decision 8, including `sector_identifier_uri` rejection). Test `ValidateOAuth21Profile`.
 
 ## 3. Endpoints
 

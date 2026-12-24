@@ -81,15 +81,21 @@ Approval is a `POST` that requires a session cookie (never an API or OAuth token
 
 Bearer tokens starting with `ito_at_` are looked up as OAuth access tokens. Everything else, including `itm_` tokens, bearer session tokens and cookies, takes the current path. A valid one loads the user from the database (so role changes apply at once) and sets both `WithAuth` and `WithAPITokenAuth(true)`. The latter keeps sensitive custom fields hidden. `/api/` rejects OAuth tokens.
 
-### 8. Registration defaults and loopback redirects
+### 8. Extensions the library needs
 
-Library defaults would refuse common native clients. In v0.4.8 an omitted `application_type` means `web`, an omitted `token_endpoint_auth_method` means `client_secret_basic`, and `http://localhost` is rejected for both `web` and `native` (only `127.0.0.1` and `[::1]` pass). The same validator runs on CIMD documents.
+A spike against v0.4.8 (2026-12-24, `spike/`) ran registration, authorization with PKCE, code exchange, refresh and refresh reuse in memory. It used a copy of Claude Code's metadata document, which declares `http://localhost/callback` and `http://127.0.0.1/callback` as a `native` client.
 
-- A registration with only loopback redirect URIs and no `application_type` is treated as `native`.
-- An omitted `token_endpoint_auth_method` becomes `none`.
-- `http://localhost` is accepted as a loopback redirect, with any port, like the IP literals. This needs our own wrapper around the library's validator and a client redirect comparison strategy.
+Without our code, registration rejects that document and every loopback DCR request: an omitted `application_type` means `web`, and `http://localhost` is refused for `web` and `native` alike. With the extensions below every flow passed on both paths.
 
-RFC 8252 section 8.3 discourages `localhost` because another process or a changed hosts file can intercept it. PKCE and the consent screen limit that. The spike confirms whether the wrapper is possible; if not, stop and revisit decision 2.
+- Redirect validator: wrap the library's validator (`NewLocalValidator` for DCR, `NewLocalMetadataDocumentValidator` for CIMD). It validates a copy of the metadata with host `localhost` rewritten to `127.0.0.1`, and stores what the client sent. Authorization-time matching needs nothing: the library already accepts `localhost` on any port for native clients. Replacing the DCR validator list drops the library's default rejection of `sector_identifier_uri`, so the wrapper must reject it itself.
+- Registration defaults (metadata strategy, chaining the default one): only loopback redirect URIs and no `application_type` means `native`; no `token_endpoint_auth_method` means `none`.
+- Scope grant: set `scope` to `mcp` for DCR clients (metadata strategy) and CIMD clients (`cimd.Config.Filter`). Otherwise `scope=mcp` is refused.
+- Open registration: the library's endpoint strategy always demands an access token. Implement `ClientRegistrationEndpointAuthStrategy` to allow registration and refuse client management (RFC 7592).
+- Config: `RefreshTokenScopes: []string{}` issues refresh tokens without `offline_access`. `RFC7591ClientRegistrationScopes` must not contain `mcp`, or it is stripped from every client.
+
+A reused refresh token and the rest of its grant both return `invalid_grant`, which Claude expects.
+
+RFC 8252 section 8.3 discourages `localhost` because another process or a changed hosts file can intercept it. PKCE and the consent screen limit that.
 
 ### 9. Revocation
 
@@ -106,4 +112,10 @@ A new migration adds tables for clients, CIMD cache, codes, PKCE requests, token
 
 ## Open Questions
 
-- Do claude.ai and the other target clients complete CIMD registration against this library's metadata? The first task answers this before anything else is built.
+Not covered by the spike, and checked by task 1.2 against real clients:
+
+- Do claude.ai and Claude Code complete the flow over the network? Anthropic publishes no metadata document for claude.ai's hosted flow, so it may use DCR.
+- Does either client refresh concurrently? Claude's documentation does not say.
+- Discovery metadata, resource binding (RFC 8707), the SQLite store and the special-use address guard.
+
+Claude only uses CIMD when the metadata has `client_id_metadata_document_supported: true` and lists `none` in `token_endpoint_auth_methods_supported` ([connector authentication](https://claude.com/docs/connectors/building/authentication)).
