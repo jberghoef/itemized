@@ -1,0 +1,2 @@
+- **OAuth sign-in hardening.** Keep recovery from changing saved OIDC settings, accept valid consent origins, and prevent consent framing.
+- **OAuth token maintenance.** Return successful revocation for invalid tokens, keep failed-request throttling from blocking valid clients, clean expired rows, and validate Unicode client names correctly.

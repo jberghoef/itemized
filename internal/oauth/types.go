@@ -25,6 +25,7 @@ const (
 var (
 	ErrClientNotFound     = oauth2.ErrNotFound
 	ErrInvalidClientName  = errors.New("oauth client name is required")
+	ErrClientNameTooLong  = errors.New("oauth client name must be at most 100 characters")
 	ErrInvalidRedirectURI = errors.New("invalid oauth redirect URI")
 	ErrInvalidIssuer      = errors.New("oauth issuer must be a configured https Base URL")
 	ErrInvalidToken       = errors.New("invalid oauth access token")

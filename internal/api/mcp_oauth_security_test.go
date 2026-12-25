@@ -60,6 +60,66 @@ func TestOAuthAccessTokenExpiryAndAudience(t *testing.T) {
 	})
 }
 
+func TestOAuthRevocationReturnsSuccessForInvalidTokens(t *testing.T) {
+	t.Run("expired", func(t *testing.T) {
+		srv, handler, cookie, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
+		secret, client := createOAuthAPIClient(t, srv, "https://client.example.com/callback")
+		access, _, _ := approveOAuthAPI(t, handler, "https://itemized.example.com", client, secret, cookie, "revoke-expiry-verifier-revoke-expiry-verifier")
+		info, err := srv.OAuth.ValidateAccessToken(context.Background(), "https://itemized.example.com", access)
+		if err != nil {
+			t.Fatalf("validate access token: %v", err)
+		}
+		if _, err := srv.DB.Exec(`UPDATE oauth_access_tokens SET expires_at = ? WHERE request_id = ?`, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano), info.RequestID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := srv.OAuth.ValidateAccessToken(context.Background(), "https://itemized.example.com", access); err == nil {
+			t.Fatal("expired access token passed introspection")
+		}
+		if response := revokeOAuthAPI(handler, client, secret, access); response.Code != http.StatusOK {
+			t.Fatalf("expired revocation status = %d, body %s", response.Code, response.Body.String())
+		}
+	})
+
+	t.Run("foreign issuer", func(t *testing.T) {
+		srv, handler, cookie, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
+		secret, client := createOAuthAPIClient(t, srv, "https://client.example.com/callback")
+		access, _, _ := approveOAuthAPI(t, handler, "https://itemized.example.com", client, secret, cookie, "revoke-issuer-verifier-revoke-issuer-verifier")
+		info, err := srv.OAuth.ValidateAccessToken(context.Background(), "https://itemized.example.com", access)
+		if err != nil {
+			t.Fatalf("validate access token: %v", err)
+		}
+		if _, err := srv.DB.Exec(`UPDATE oauth_access_tokens SET issuer = ? WHERE request_id = ?`, "https://other.example.com", info.RequestID); err != nil {
+			t.Fatal(err)
+		}
+		if response := revokeOAuthAPI(handler, client, secret, access); response.Code != http.StatusOK {
+			t.Fatalf("foreign-issuer revocation status = %d, body %s", response.Code, response.Body.String())
+		}
+		var count int
+		if err := srv.DB.QueryRow(`SELECT COUNT(1) FROM oauth_access_tokens WHERE request_id = ?`, info.RequestID).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("foreign-issuer revocation removed the grant: count=%d", count)
+		}
+	})
+
+	t.Run("inactive", func(t *testing.T) {
+		srv, handler, cookie, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
+		secret, client := createOAuthAPIClient(t, srv, "https://client.example.com/callback")
+		access, _, _ := approveOAuthAPI(t, handler, "https://itemized.example.com", client, secret, cookie, "revoke-inactive-verifier-revoke-inactive-verifier")
+		info, err := srv.OAuth.ValidateAccessToken(context.Background(), "https://itemized.example.com", access)
+		if err != nil {
+			t.Fatalf("validate access token: %v", err)
+		}
+		if _, err := srv.DB.Exec(`UPDATE oauth_access_tokens SET active = 0 WHERE request_id = ?`, info.RequestID); err != nil {
+			t.Fatal(err)
+		}
+		if response := revokeOAuthAPI(handler, client, secret, access); response.Code != http.StatusOK {
+			t.Fatalf("inactive revocation status = %d, body %s", response.Code, response.Body.String())
+		}
+	})
+}
+
 func TestOAuthMCPSensitiveFieldsStayRestricted(t *testing.T) {
 	srv, handler, cookie, bearer, _ := setupCustomFieldsTestServer(t)
 	create := func(path string, body any, target any) {

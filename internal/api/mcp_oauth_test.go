@@ -144,6 +144,15 @@ func approveOAuthAPI(t *testing.T, handler http.Handler, issuer string, client *
 	return response.AccessToken, response.RefreshToken, query
 }
 
+func revokeOAuthAPI(handler http.Handler, client *oauth.Client, secret, token string) *httptest.ResponseRecorder {
+	return oauthFormRequest(handler, http.MethodPost, "/oauth/revoke", url.Values{
+		"token":           {token},
+		"token_type_hint": {"access_token"},
+		"client_id":       {client.ID},
+		"client_secret":   {secret},
+	}, "", "", "")
+}
+
 func TestOAuthDisabledAndMetadata(t *testing.T) {
 	srv, handler, _, _ := newOAuthAPITestServer(t, "", "/")
 	srv.MCPOAuthEnabled = false
@@ -245,6 +254,10 @@ func TestOAuthConsentRejectsDenyOriginAndOtherUser(t *testing.T) {
 	if location.Query().Get("error") != "access_denied" || location.Query().Get("code") != "" {
 		t.Fatalf("deny location = %s", denied.Header().Get("Location"))
 	}
+	nullOrigin := oauthFormRequest(handler, http.MethodPost, "/oauth/deny", query, cookie, "", "null")
+	if nullOrigin.Code != http.StatusFound && nullOrigin.Code != http.StatusSeeOther {
+		t.Fatalf("null-origin deny status = %d, body %s", nullOrigin.Code, nullOrigin.Body.String())
+	}
 	cross := oauthFormRequest(handler, http.MethodPost, "/oauth/approve", query, cookie, "", "https://evil.example.com")
 	if cross.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin approve status = %d", cross.Code)
@@ -270,6 +283,50 @@ func TestOAuthConsentRejectsDenyOriginAndOtherUser(t *testing.T) {
 	}
 }
 
+func TestOAuthConsentOriginAndFrameProtection(t *testing.T) {
+	srv := &Server{}
+	const issuer = "https://itemized.example.com"
+	for _, tc := range []struct {
+		name   string
+		site   string
+		origin string
+		issuer string
+		want   bool
+	}{
+		{"same origin", "same-origin", issuer, issuer, true},
+		{"null same origin", "same-origin", "null", issuer, true},
+		{"null cross site", "cross-site", "null", issuer, false},
+		{"null without fetch site", "", "null", issuer, false},
+		{"null with none fetch site", "none", "null", issuer, false},
+		{"default https port", "same-origin", issuer, issuer + ":443", true},
+		{"different port", "same-origin", issuer + ":444", issuer + ":443", false},
+		{"different scheme", "same-origin", "http://itemized.example.com", issuer, false},
+		{"missing origin and fetch site", "", "", issuer, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/oauth/approve", nil)
+			if tc.site != "" {
+				req.Header.Set("Sec-Fetch-Site", tc.site)
+			}
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			if got := srv.oauthSameOrigin(req, tc.issuer); got != tc.want {
+				t.Fatalf("oauthSameOrigin() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	_, handler, _, _ := newOAuthAPITestServer(t, issuer, "/")
+	response := oauthFormRequest(handler, http.MethodGet, "/oauth/consent", nil, "", "", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("consent page status = %d, body %s", response.Code, response.Body.String())
+	}
+	if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+		t.Fatalf("consent CSP = %q", got)
+	}
+}
+
 func TestOAuthTokenRateLimit(t *testing.T) {
 	srv, handler, _, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
 	srv.OAuthTokenLimiter = newLoginRateLimiter(1, time.Minute)
@@ -277,6 +334,50 @@ func TestOAuthTokenRateLimit(t *testing.T) {
 	second := oauthFormRequest(handler, http.MethodPost, "/oauth/token", url.Values{}, "", "", "")
 	if first.Code == http.StatusTooManyRequests || second.Code != http.StatusTooManyRequests {
 		t.Fatalf("rate limit statuses = %d, %d", first.Code, second.Code)
+	}
+}
+
+func TestOAuthTokenRateLimitAllowsValidClientsAfterFailures(t *testing.T) {
+	srv, handler, cookie, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
+	srv.OAuthTokenLimiter = newLoginRateLimiter(1, time.Minute)
+	first := oauthFormRequest(handler, http.MethodPost, "/oauth/token", url.Values{}, "", "", "")
+	if first.Code == http.StatusTooManyRequests {
+		t.Fatalf("first failed request was limited: %d", first.Code)
+	}
+	secret, client := createOAuthAPIClient(t, srv, "https://client.example.com/callback")
+	access, _, _ := approveOAuthAPI(t, handler, "https://itemized.example.com", client, secret, cookie, "rate-valid-verifier-rate-valid-verifier")
+	if access == "" {
+		t.Fatal("valid client was blocked by earlier failed requests")
+	}
+	limited := oauthFormRequest(handler, http.MethodPost, "/oauth/token", url.Values{}, "", "", "")
+	if limited.Code != http.StatusTooManyRequests {
+		t.Fatalf("subsequent failed request status = %d, want 429", limited.Code)
+	}
+}
+
+func TestOAuthTokenIssueCleansExpiredRows(t *testing.T) {
+	srv, handler, cookie, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
+	secret, client := createOAuthAPIClient(t, srv, "https://client.example.com/callback")
+	_, refresh, _ := approveOAuthAPI(t, handler, "https://itemized.example.com", client, secret, cookie, "cleanup-verifier-cleanup-verifier-cleanup")
+	now := time.Now().UTC()
+	if _, err := srv.DB.Exec(`INSERT INTO oauth_pkce_challenges (client_id, user_id, challenge_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`, client.ID, 1, "expired-cleanup", now.Add(-time.Hour).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	response := oauthFormRequest(handler, http.MethodPost, "/oauth/token", url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {refresh},
+		"client_id":     {client.ID},
+		"client_secret": {secret},
+	}, "", "", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("refresh status = %d, body %s", response.Code, response.Body.String())
+	}
+	var count int
+	if err := srv.DB.QueryRow(`SELECT COUNT(1) FROM oauth_pkce_challenges WHERE client_id = ? AND challenge_hash = ?`, client.ID, "expired-cleanup").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("expired row survived token issuance: count=%d", count)
 	}
 }
 

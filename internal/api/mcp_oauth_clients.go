@@ -54,7 +54,7 @@ func (s *Server) handleCreateOAuthClient(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	secret, client, err := s.OAuth.Store.CreateClientRecord(r.Context(), user.ID, request.Name, request.RedirectURIs)
-	if errors.Is(err, oauth.ErrInvalidClientName) || errors.Is(err, oauth.ErrInvalidRedirectURI) {
+	if errors.Is(err, oauth.ErrInvalidClientName) || errors.Is(err, oauth.ErrClientNameTooLong) || errors.Is(err, oauth.ErrInvalidRedirectURI) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}

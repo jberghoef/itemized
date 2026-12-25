@@ -163,6 +163,22 @@ func TestOAuthClientRedirectURIsNormalized(t *testing.T) {
 	}
 }
 
+func TestOAuthClientNameValidation(t *testing.T) {
+	_, handler, cookie, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
+	response := oauthJSONRequest(t, handler, http.MethodPost, "/api/oauth/clients", map[string]any{
+		"name": strings.Repeat("é", 51), "redirect_uris": []string{"https://client.example.com/callback"},
+	}, cookie, "")
+	if response.Code != http.StatusCreated {
+		t.Fatalf("multibyte name status = %d, body %s", response.Code, response.Body.String())
+	}
+	response = oauthJSONRequest(t, handler, http.MethodPost, "/api/oauth/clients", map[string]any{
+		"name": strings.Repeat("é", 101), "redirect_uris": []string{"https://client.example.com/callback"},
+	}, cookie, "")
+	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "100") {
+		t.Fatalf("overlong name response = %d %s", response.Code, response.Body.String())
+	}
+}
+
 func TestOAuthClientManagementDisabled(t *testing.T) {
 	srv, handler, cookie, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
 	srv.MCPOAuthEnabled = false

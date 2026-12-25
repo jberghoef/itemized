@@ -211,6 +211,89 @@ func TestUserAndClientCascades(t *testing.T) {
 	}
 }
 
+func TestCleanupExpiredOAuthRows(t *testing.T) {
+	store, conn := newTestStore(t)
+	_, client := newTestClient(t, store, "https://client.example.com/callback")
+	ctx := WithIssuer(context.Background(), testIssuer)
+	now := time.Now().UTC()
+	store.now = func() time.Time { return now }
+	past := formatTime(now.Add(-time.Hour))
+	future := formatTime(now.Add(time.Hour))
+	rows := []struct {
+		suffix  string
+		expires string
+	}{
+		{"expired", past},
+		{"live", future},
+	}
+	tables := []string{"oauth_authorize_codes", "oauth_pkce_requests", "oauth_access_tokens", "oauth_refresh_tokens"}
+	for _, table := range tables {
+		for _, row := range rows {
+			signature := table + "-" + row.suffix
+			request := newTestRequest(client, "grant-"+signature)
+			if err := store.insertRequest(ctx, table, signature, request, ""); err != nil {
+				t.Fatalf("insert %s: %v", signature, err)
+			}
+			if _, err := conn.Exec(fmt.Sprintf(`UPDATE %s SET expires_at = ? WHERE signature = ?`, table), row.expires, signature); err != nil {
+				t.Fatalf("age %s: %v", signature, err)
+			}
+		}
+	}
+	request := newTestRequest(client, "grant-refresh-grace")
+	if err := store.insertRequest(ctx, "oauth_refresh_tokens", "refresh-grace", request, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(`UPDATE oauth_refresh_tokens SET expires_at = ?, grace_deadline = ? WHERE signature = ?`, past, future, "refresh-grace"); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"oauth_pkce_challenges", "oauth_client_assertions"} {
+		column := "challenge_hash"
+		if table == "oauth_client_assertions" {
+			column = "jti_hash"
+		}
+		for _, row := range rows {
+			query := fmt.Sprintf(`INSERT INTO %s (client_id, user_id, %s, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`, table, column)
+			if _, err := conn.Exec(query, client.ID, 1, row.suffix, row.expires, formatTime(now)); err != nil {
+				t.Fatalf("insert %s %s: %v", table, row.suffix, err)
+			}
+		}
+	}
+	if err := store.CleanupExpired(ctx); err != nil {
+		t.Fatalf("CleanupExpired: %v", err)
+	}
+	for _, table := range tables {
+		for _, row := range rows {
+			var count int
+			if err := conn.QueryRow(fmt.Sprintf(`SELECT COUNT(1) FROM %s WHERE signature = ?`, table), table+"-"+row.suffix).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			want := 0
+			if row.suffix == "live" {
+				want = 1
+			}
+			if count != want {
+				t.Fatalf("%s %s count = %d, want %d", table, row.suffix, count, want)
+			}
+		}
+	}
+	var graceCount int
+	if err := conn.QueryRow(`SELECT COUNT(1) FROM oauth_refresh_tokens WHERE signature = ?`, "refresh-grace").Scan(&graceCount); err != nil {
+		t.Fatal(err)
+	}
+	if graceCount != 1 {
+		t.Fatalf("grace-period refresh row count = %d, want 1", graceCount)
+	}
+	for _, table := range []string{"oauth_pkce_challenges", "oauth_client_assertions"} {
+		var count int
+		if err := conn.QueryRow(fmt.Sprintf(`SELECT COUNT(1) FROM %s`, table)).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("%s count = %d, want 1", table, count)
+		}
+	}
+}
+
 func TestProviderAuthorizationCodeAndRefreshFlow(t *testing.T) {
 	store, _ := newTestStore(t)
 	service := &Service{Store: store, providers: make(map[string]*OAuthProvider)}

@@ -111,19 +111,25 @@ func (s *Server) handleOAuthToken(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if s.OAuthTokenLimiter != nil && !s.OAuthTokenLimiter.Allow("ip:"+clientIP(r, s.TrustProxy)) {
-		writeError(w, http.StatusTooManyRequests, "too many token requests, please try again later")
-		return
-	}
 	request, err := provider.OAuth2.NewAccessRequest(ctx, r, &oauth2.DefaultSession{})
-	if err != nil {
+	writeAccessError := func(err error) {
+		if s.OAuthTokenLimiter != nil && !s.OAuthTokenLimiter.Allow("ip:"+clientIP(r, s.TrustProxy)) {
+			writeError(w, http.StatusTooManyRequests, "too many token requests, please try again later")
+			return
+		}
 		provider.OAuth2.WriteAccessError(ctx, w, request, err)
+	}
+	if err != nil {
+		writeAccessError(err)
 		return
 	}
 	response, err := provider.OAuth2.NewAccessResponse(ctx, request)
 	if err != nil {
-		provider.OAuth2.WriteAccessError(ctx, w, request, err)
+		writeAccessError(err)
 		return
+	}
+	if err := s.OAuth.Store.CleanupExpired(ctx); err != nil {
+		s.oauthWarning(fmt.Sprintf("oauth token cleanup failed: %v", err))
 	}
 	provider.OAuth2.WriteAccessResponse(ctx, w, request, response)
 }
@@ -147,6 +153,7 @@ func (s *Server) handleOAuthConsentPage(w http.ResponseWriter, r *http.Request) 
 		http.NotFound(w, r)
 		return
 	}
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	s.spaHandler().ServeHTTP(w, r)
 }
 
@@ -177,6 +184,9 @@ func (s *Server) oauthSameOrigin(r *http.Request, issuer string) bool {
 	if origin == "" {
 		return true
 	}
+	if strings.EqualFold(origin, "null") {
+		return strings.EqualFold(site, "same-origin")
+	}
 	originURL, err := url.Parse(origin)
 	if err != nil || originURL.Scheme == "" || originURL.Host == "" {
 		return false
@@ -185,7 +195,23 @@ func (s *Server) oauthSameOrigin(r *http.Request, issuer string) bool {
 	if err != nil {
 		return false
 	}
-	return strings.EqualFold(originURL.Scheme, issuerURL.Scheme) && strings.EqualFold(originURL.Host, issuerURL.Host)
+	return strings.EqualFold(originURL.Scheme, issuerURL.Scheme) &&
+		strings.EqualFold(originURL.Hostname(), issuerURL.Hostname()) &&
+		originPort(originURL) == originPort(issuerURL)
+}
+
+func originPort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
 }
 
 func (s *Server) oauthConsentRequest(w http.ResponseWriter, r *http.Request, requireOrigin bool) (context.Context, *oauth.OAuthProvider, oauth2.AuthorizeRequester, *auth.User, bool) {

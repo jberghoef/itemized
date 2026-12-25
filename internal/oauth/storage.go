@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	oauth2 "authelia.com/provider/oauth2"
@@ -109,10 +110,10 @@ func (s *Store) GetAccessTokenSession(ctx context.Context, signature string, ses
 		return nil, err
 	}
 	if !row.active || !issuerMatches(ctx, row) {
-		return request, oauth2.ErrInvalidToken
+		return request, oauth2.ErrInactiveToken
 	}
-	if expires := parseTime(row.expiresAt); !expires.IsZero() && !expires.After(s.nowUTC()) {
-		return request, oauth2.ErrTokenExpired
+	if expires := parseTime(row.expiresAt); !expires.IsZero() && request.GetSession() != nil {
+		request.GetSession().SetExpiresAt(oauth2.AccessToken, expires)
 	}
 	return request, nil
 }
@@ -248,4 +249,19 @@ func (s *Store) RevokeRefreshToken(ctx context.Context, requestID string) error 
 
 func (s *Store) RevokeAccessToken(ctx context.Context, requestID string) error {
 	return s.revokeAccessToken(ctx, requestID)
+}
+
+func (s *Store) CleanupExpired(ctx context.Context) error {
+	now := formatTime(s.nowUTC())
+	for _, table := range []string{"oauth_authorize_codes", "oauth_pkce_requests", "oauth_access_tokens", "oauth_pkce_challenges", "oauth_client_assertions"} {
+		if _, err := s.executor(ctx).ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE expires_at IS NOT NULL AND expires_at <> '' AND julianday(expires_at) <= julianday(?)`, table), now); err != nil {
+			return err
+		}
+	}
+	_, err := s.executor(ctx).ExecContext(ctx, `
+		DELETE FROM oauth_refresh_tokens
+		WHERE expires_at IS NOT NULL AND expires_at <> ''
+		AND julianday(expires_at) <= julianday(?)
+		AND (grace_deadline IS NULL OR grace_deadline = '' OR julianday(grace_deadline) <= julianday(?))`, now, now)
+	return err
 }

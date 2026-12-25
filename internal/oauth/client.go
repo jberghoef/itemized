@@ -3,14 +3,18 @@ package oauth
 import (
 	"context"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
 
 func (s *Store) CreateClientRecord(ctx context.Context, userID int64, name string, redirectURIs []string) (string, *Client, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 100 {
+	if name == "" {
 		return "", nil, ErrInvalidClientName
+	}
+	if utf8.RuneCountInString(name) > 100 {
+		return "", nil, ErrClientNameTooLong
 	}
 	normalizedRedirectURIs := make([]string, len(redirectURIs))
 	for i, value := range redirectURIs {
