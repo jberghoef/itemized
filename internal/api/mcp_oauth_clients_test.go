@@ -138,6 +138,31 @@ func TestOAuthClientManagement(t *testing.T) {
 	}
 }
 
+func TestOAuthClientRedirectURIsNormalized(t *testing.T) {
+	_, handler, cookie, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
+	const callback = "https://client.example.com/callback"
+	response := oauthJSONRequest(t, handler, http.MethodPost, "/api/oauth/clients", map[string]any{
+		"name": "Padded redirect", "redirect_uris": []string{"  " + callback + "\t"},
+	}, cookie, "")
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, body %s", response.Code, response.Body.String())
+	}
+	var created struct {
+		Client oauth.Client `json:"client"`
+		Secret string       `json:"secret"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if len(created.Client.RedirectURIs) != 1 || created.Client.RedirectURIs[0] != callback {
+		t.Fatalf("stored redirect URIs = %q, want %q", created.Client.RedirectURIs, callback)
+	}
+	access, _, _ := approveOAuthAPI(t, handler, "https://itemized.example.com", &created.Client, created.Secret, cookie, "redirect-normalization-verifier-1234567890")
+	if access == "" {
+		t.Fatal("normalized redirect did not complete authorization")
+	}
+}
+
 func TestOAuthClientManagementDisabled(t *testing.T) {
 	srv, handler, cookie, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
 	srv.MCPOAuthEnabled = false

@@ -3,7 +3,6 @@ package oauth
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -180,18 +179,4 @@ func MetadataPath(rawURL string) string {
 		return ""
 	}
 	return u.Path
-}
-
-func IsTokenPrefix(raw string) bool {
-	return strings.HasPrefix(raw, AccessTokenPrefix) || strings.HasPrefix(raw, RefreshTokenPrefix) || strings.HasPrefix(raw, AuthorizeCodePrefix)
-}
-
-func TokenError(err error) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, ErrInvalidToken) {
-		return err
-	}
-	return ErrInvalidToken
 }

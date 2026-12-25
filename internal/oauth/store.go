@@ -12,7 +12,6 @@ import (
 	"time"
 
 	oauth2 "authelia.com/provider/oauth2"
-	"itemized/internal/db"
 )
 
 type issuerContextKey struct{}
@@ -547,8 +546,4 @@ func (s *Store) revokeRefreshToken(ctx context.Context, requestID string) error 
 		UPDATE oauth_refresh_tokens SET active = 0, grace_deadline = NULL, updated_at = ? WHERE request_id = ?`,
 		formatTime(s.nowUTC()), requestID)
 	return err
-}
-
-func (s *Store) databaseNow() string {
-	return db.NowUTC()
 }

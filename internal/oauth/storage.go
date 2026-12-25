@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	oauth2 "authelia.com/provider/oauth2"
@@ -249,13 +248,4 @@ func (s *Store) RevokeRefreshToken(ctx context.Context, requestID string) error 
 
 func (s *Store) RevokeAccessToken(ctx context.Context, requestID string) error {
 	return s.revokeAccessToken(ctx, requestID)
-}
-
-func (s *Store) RequestCount(ctx context.Context, table, requestID string) (int, error) {
-	if table != "oauth_authorize_codes" && table != "oauth_pkce_requests" && table != "oauth_access_tokens" && table != "oauth_refresh_tokens" {
-		return 0, fmt.Errorf("invalid oauth table %q", table)
-	}
-	var count int
-	err := s.executor(ctx).QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(1) FROM %s WHERE request_id = ?`, table), requestID).Scan(&count)
-	return count, err
 }

@@ -2,8 +2,6 @@ package oauth
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -14,7 +12,11 @@ func (s *Store) CreateClientRecord(ctx context.Context, userID int64, name strin
 	if name == "" || len(name) > 100 {
 		return "", nil, ErrInvalidClientName
 	}
-	applicationType, err := ValidateRedirectURIs(redirectURIs)
+	normalizedRedirectURIs := make([]string, len(redirectURIs))
+	for i, value := range redirectURIs {
+		normalizedRedirectURIs[i] = strings.TrimSpace(value)
+	}
+	applicationType, err := ValidateRedirectURIs(normalizedRedirectURIs)
 	if err != nil {
 		return "", nil, err
 	}
@@ -35,7 +37,7 @@ func (s *Store) CreateClientRecord(ctx context.Context, userID int64, name strin
 		UserID:          userID,
 		Name:            name,
 		SecretHash:      string(hash),
-		RedirectURIs:    append([]string(nil), redirectURIs...),
+		RedirectURIs:    normalizedRedirectURIs,
 		ApplicationType: applicationType,
 		CreatedAt:       formatTime(s.nowUTC()),
 	}
@@ -47,12 +49,4 @@ func (s *Store) CreateClientRecord(ctx context.Context, userID int64, name strin
 
 func (s *Store) ClientRecord(ctx context.Context, id string) (*Client, error) {
 	return s.getClient(ctx, id)
-}
-
-func (s *Store) ClientRedirectsJSON(client *Client) (string, error) {
-	if client == nil {
-		return "", errors.New("oauth client is required")
-	}
-	value, err := json.Marshal(client.RedirectURIs)
-	return string(value), err
 }
