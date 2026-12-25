@@ -49,8 +49,9 @@ The full rationale lives in `openspec/changes/mcp-http-loopback/design.md`
 - `docs/configure/mcp-server.md`, `docs/mcp-tools.md` — MCP documentation
 - `openspec/` — change specs and specs
 - `internal/db/migrations/026_email_self_set.sql`,
+  `internal/db/migrations/028_legacy_email_self_set.sql`,
   `web/src/components/settings/SsoLinkCard.tsx`,
-  `docs/configure/sso-account-linking.md` — OIDC account linking
+  `docs/configure/sso-account-linking.md` — OIDC account linking and the legacy provenance backfill
 - `changelog.d/` — changelog fragments
 
 ## Other intentional diffs vs upstream

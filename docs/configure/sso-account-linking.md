@@ -19,6 +19,8 @@ On a first OIDC sign-in, itemized links the identity to an existing account with
 - The account is not linked to another identity.
 - A member did not set the email address themselves.
 
+During an upgrade, existing member accounts are treated as having unknown email provenance. Automatic linking is refused for those accounts until the user links by hand; newly created accounts keep the normal provenance tracking.
+
 authentik sends `email_verified: false` by default. Replace its `email` scope mapping with one that returns `true`, and only do so if users cannot set their own unverified address. Some other providers do not send the claim at all. Linking by hand works with any provider.
 
 ## Linking by hand
