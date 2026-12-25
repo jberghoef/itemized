@@ -26,6 +26,7 @@ import (
 	"itemized/internal/llm"
 	"itemized/internal/media"
 	"itemized/internal/notify"
+	"itemized/internal/oauth"
 	"itemized/internal/printer"
 	"itemized/internal/upc"
 	"itemized/internal/updates"
@@ -77,6 +78,11 @@ type Server struct {
 	HAAppSlug              string
 	AppVersion             string
 	UpdateChecker          *updates.Checker
+	OAuth                  *oauth.Service
+	MCPOAuthEnabled        bool
+	OAuthTokenLimiter      *loginRateLimiter
+	oauthWarningMu         sync.Mutex
+	lastOAuthWarning       string
 	// MCPHandler is the MCP server handler, set externally to avoid a
 	// circular import between api and mcp packages.
 	MCPHandler http.Handler
@@ -119,6 +125,8 @@ func NewServer(conn *sql.DB, staticFS fs.FS) *Server {
 		LoginLimiter:        newLoginRateLimiter(defaultLoginRateLimit, defaultLoginRateWindow),
 		PairingStartLimiter: newLoginRateLimiter(defaultPairingStartRateLim, defaultPairingRateLimWindow),
 		PairingPollLimiter:  newLoginRateLimiter(defaultPairingPollRateLim, defaultPairingRateLimWindow),
+		OAuth:               oauth.NewService(conn),
+		OAuthTokenLimiter:   newLoginRateLimiter(30, time.Minute),
 		TrustProxy:          strings.EqualFold(strings.TrimSpace(os.Getenv("TRUST_PROXY")), "true"),
 		BasePath:            "/",
 		AuthMode:            AuthModeLocal,
@@ -150,6 +158,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/auth/oidc/callback", s.handleOIDCCallback)
 	mux.HandleFunc("POST /api/auth/pairing", s.handleStartPairing)
 	mux.HandleFunc("POST /api/auth/pairing/poll", s.handlePollPairing)
+
+	mux.HandleFunc("GET /.well-known/", s.handleOAuthWellKnown)
+	mux.HandleFunc("GET /oauth/authorize", s.handleOAuthAuthorize)
+	mux.HandleFunc("POST /oauth/token", s.handleOAuthToken)
+	mux.HandleFunc("POST /oauth/revoke", s.handleOAuthRevoke)
+	mux.HandleFunc("GET /oauth/consent", s.handleOAuthConsentPage)
+	mux.HandleFunc("POST /oauth/approve", s.handleOAuthApprove)
+	mux.HandleFunc("POST /oauth/deny", s.handleOAuthDeny)
+	mux.HandleFunc("POST /oauth/consent", s.handleOAuthConsentDecision)
 
 	// Protected API routes
 	authed := s.authedRoutes()
@@ -186,6 +203,7 @@ func (s *Server) authedRoutes() http.Handler {
 	authed.HandleFunc("GET /api/auth/me", s.handleAuthMe)
 	authed.HandleFunc("PATCH /api/auth/account", s.handleUpdateAccount)
 	authed.HandleFunc("POST /api/auth/oidc/link", s.handleOIDCLink)
+	authed.HandleFunc("GET /api/oauth/consent", s.handleOAuthConsentDetails)
 	authed.HandleFunc("GET /api/auth/tokens", s.handleListAPITokens)
 	authed.HandleFunc("POST /api/auth/tokens", s.handleCreateAPIToken)
 	authed.HandleFunc("DELETE /api/auth/tokens/{id}", s.handleDeleteAPIToken)
@@ -228,6 +246,13 @@ func (s *Server) authedRoutes() http.Handler {
 	authed.Handle("PATCH /api/settings", adminOnly(s.handleUpdateSettings))
 	authed.Handle("POST /api/settings/update-check", adminOnly(s.handleCheckUpdates))
 	authed.Handle("POST /api/settings/llm/test", adminOnly(s.handleTestLLMSettings))
+
+	// OAuth client management (browser sessions only; enforced by the handlers).
+	authed.HandleFunc("GET /api/oauth/clients", s.handleListOAuthClients)
+	authed.HandleFunc("POST /api/oauth/clients", s.handleCreateOAuthClient)
+	authed.HandleFunc("DELETE /api/oauth/clients/{id}", s.handleDeleteOAuthClient)
+	authed.Handle("GET /api/admin/oauth/clients", adminOnly(s.handleAdminListOAuthClients))
+	authed.Handle("DELETE /api/admin/oauth/clients/{id}", adminOnly(s.handleAdminDeleteOAuthClient))
 
 	// Onboarding
 	authed.HandleFunc("POST /api/onboarding/starter-taxonomy", s.handleStarterTaxonomy)
@@ -401,7 +426,7 @@ func (s *Server) requireAuthMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(auth.WithAuth(r.Context(), u, nil)))
 			return
 		}
-		auth.RequireAuth(s.Auth, next).ServeHTTP(w, r)
+		s.requireLocalAuth(next).ServeHTTP(w, r)
 	})
 }
 
@@ -780,6 +805,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 			"default_language":         s.resolveDefaultLanguage(r.Context()).Language,
 			"audit_interval_days":      s.auditIntervalDays(r.Context()),
 			"pairing_enabled":          false,
+			"mcp_oauth_enabled":        false,
 			"demo_mode":                true,
 			"media_uploads_enabled":    false,
 			"media_max_file_size":      s.mediaMaxFileSize(),
@@ -827,6 +853,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		"default_language":         s.resolveDefaultLanguage(r.Context()).Language,
 		"audit_interval_days":      s.auditIntervalDays(r.Context()),
 		"pairing_enabled":          true,
+		"mcp_oauth_enabled":        s.oauthEnabledStatus(r),
 		"demo_mode":                false,
 		"media_uploads_enabled":    s.MediaStore != nil,
 		"media_max_file_size":      s.mediaMaxFileSize(),

@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"itemized/internal/db"
 	"itemized/internal/domain"
+	"itemized/internal/oauth"
 )
 
 const (
@@ -390,6 +391,9 @@ func (s *Service) ResetPassword(ctx context.Context, id int64, newPassword strin
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
 		return err
 	}
+	if err := oauth.RevokeUserTokensTx(ctx, tx, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -509,6 +513,9 @@ func (s *Service) UpdateAccount(ctx context.Context, userID, currentSessionID in
 			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
 				return nil, err
 			}
+		}
+		if err := oauth.RevokeUserTokensTx(ctx, tx, userID); err != nil {
+			return nil, err
 		}
 	}
 

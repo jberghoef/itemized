@@ -3,6 +3,7 @@ module itemized
 go 1.27.0
 
 require (
+	authelia.com/provider/oauth2 v0.4.8
 	github.com/OpenPrinting/goipp v1.2.0
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/coreos/go-oidc/v3 v3.21.0
@@ -17,7 +18,6 @@ require (
 
 require (
 	authelia.com/provider/jose v0.2.1 // indirect
-	authelia.com/provider/oauth2 v0.4.8 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/dgraph-io/ristretto/v2 v2.4.2 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
