@@ -1,9 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -105,27 +107,65 @@ func (s *Server) handleOAuthAuthorize(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
+func submittedOAuthClientID(r *http.Request) string {
+	if id, _, ok := r.BasicAuth(); ok {
+		return strings.TrimSpace(id)
+	}
+	if r.Body == nil {
+		return ""
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return ""
+	}
+	_ = r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	form, err := url.ParseQuery(string(body))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(form.Get("client_id"))
+}
+
+func (s *Server) oauthClientRateLimitKey(r *http.Request) string {
+	return "client:" + submittedOAuthClientID(r) + "|ip:" + clientIP(r, s.TrustProxy)
+}
+
+func (s *Server) oauthClientRateLimitAllowed(w http.ResponseWriter, key string) bool {
+	if s.OAuthTokenLimiter != nil && !s.OAuthTokenLimiter.Acquire(key) {
+		writeError(w, http.StatusTooManyRequests, "too many OAuth requests, please try again later")
+		return false
+	}
+	return true
+}
+
+func oauthClientAuthenticationFailed(result *oauth.ClientAuthenticationResult, err error) bool {
+	return (result != nil && oauth2.IsOutermostError(result.Err, oauth2.ErrInvalidClient)) || oauth2.IsOutermostError(err, oauth2.ErrInvalidClient)
+}
+
 func (s *Server) handleOAuthToken(w http.ResponseWriter, r *http.Request) {
 	ctx, provider, ok := s.oauthContext(r)
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	request, err := provider.OAuth2.NewAccessRequest(ctx, r, &oauth2.DefaultSession{})
-	writeAccessError := func(err error) {
-		if s.OAuthTokenLimiter != nil && !s.OAuthTokenLimiter.Allow("ip:"+clientIP(r, s.TrustProxy)) {
-			writeError(w, http.StatusTooManyRequests, "too many token requests, please try again later")
-			return
-		}
-		provider.OAuth2.WriteAccessError(ctx, w, request, err)
+	key := s.oauthClientRateLimitKey(r)
+	if !s.oauthClientRateLimitAllowed(w, key) {
+		return
 	}
+	authResult := &oauth.ClientAuthenticationResult{}
+	ctx = oauth.WithClientAuthenticationResult(ctx, authResult)
+	authenticationFailed := false
+	defer func() { s.OAuthTokenLimiter.Release(key, authenticationFailed) }()
+	request, err := provider.OAuth2.NewAccessRequest(ctx, r, &oauth2.DefaultSession{})
+	authenticationFailed = oauthClientAuthenticationFailed(authResult, err)
 	if err != nil {
-		writeAccessError(err)
+		provider.OAuth2.WriteAccessError(ctx, w, request, err)
 		return
 	}
 	response, err := provider.OAuth2.NewAccessResponse(ctx, request)
 	if err != nil {
-		writeAccessError(err)
+		provider.OAuth2.WriteAccessError(ctx, w, request, err)
 		return
 	}
 	if err := s.OAuth.Store.CleanupExpired(ctx); err != nil {
@@ -140,7 +180,16 @@ func (s *Server) handleOAuthRevoke(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	key := s.oauthClientRateLimitKey(r)
+	if !s.oauthClientRateLimitAllowed(w, key) {
+		return
+	}
+	authResult := &oauth.ClientAuthenticationResult{}
+	ctx = oauth.WithClientAuthenticationResult(ctx, authResult)
+	authenticationFailed := false
+	defer func() { s.OAuthTokenLimiter.Release(key, authenticationFailed) }()
 	err := provider.OAuth2.NewRevocationRequest(ctx, r)
+	authenticationFailed = oauthClientAuthenticationFailed(authResult, err)
 	provider.OAuth2.WriteRevocationResponse(ctx, w, err)
 }
 
@@ -153,7 +202,6 @@ func (s *Server) handleOAuthConsentPage(w http.ResponseWriter, r *http.Request) 
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	s.spaHandler().ServeHTTP(w, r)
 }
 

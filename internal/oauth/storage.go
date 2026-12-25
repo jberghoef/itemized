@@ -252,8 +252,19 @@ func (s *Store) RevokeAccessToken(ctx context.Context, requestID string) error {
 }
 
 func (s *Store) CleanupExpired(ctx context.Context) error {
-	now := formatTime(s.nowUTC())
-	for _, table := range []string{"oauth_authorize_codes", "oauth_pkce_requests", "oauth_access_tokens", "oauth_pkce_challenges", "oauth_client_assertions"} {
+	current := s.nowUTC()
+	now := formatTime(current)
+	retentionCutoff := formatTime(current.Add(-refreshTokenLifespan))
+	if _, err := s.executor(ctx).ExecContext(ctx, `
+		DELETE FROM oauth_authorize_codes
+		WHERE expires_at IS NOT NULL AND expires_at <> ''
+		AND (
+			(active = 1 AND julianday(expires_at) <= julianday(?))
+			OR (active = 0 AND julianday(expires_at) <= julianday(?))
+		)`, now, retentionCutoff); err != nil {
+		return err
+	}
+	for _, table := range []string{"oauth_pkce_requests", "oauth_access_tokens", "oauth_pkce_challenges", "oauth_client_assertions"} {
 		if _, err := s.executor(ctx).ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE expires_at IS NOT NULL AND expires_at <> '' AND julianday(expires_at) <= julianday(?)`, table), now); err != nil {
 			return err
 		}
@@ -261,7 +272,17 @@ func (s *Store) CleanupExpired(ctx context.Context) error {
 	_, err := s.executor(ctx).ExecContext(ctx, `
 		DELETE FROM oauth_refresh_tokens
 		WHERE expires_at IS NOT NULL AND expires_at <> ''
-		AND julianday(expires_at) <= julianday(?)
-		AND (grace_deadline IS NULL OR grace_deadline = '' OR julianday(grace_deadline) <= julianday(?))`, now, now)
+		AND (
+			(
+				active = 1
+				AND (grace_deadline IS NULL OR grace_deadline = '')
+				AND julianday(expires_at) <= julianday(?)
+			)
+			OR (
+				(active = 0 OR (grace_deadline IS NOT NULL AND grace_deadline <> ''))
+				AND julianday(expires_at) <= julianday(?)
+				AND (grace_deadline IS NULL OR grace_deadline = '' OR julianday(grace_deadline) <= julianday(?))
+			)
+		)`, now, retentionCutoff, now)
 	return err
 }

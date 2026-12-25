@@ -432,6 +432,14 @@ func (s *Server) requireAuthMiddleware(next http.Handler) http.Handler {
 
 var shellRefPattern = regexp.MustCompile(`(?i)(<(?:script|link)\b[^>]*?\b(?:src|href)=")\./([^"]*)(")`)
 
+func oauthConsentShell(r *http.Request) bool {
+	base := strings.ToLower(basepath.BasePathFromContext(r.Context()))
+	if strings.HasPrefix(base, "/api/hassio_ingress/") {
+		return false
+	}
+	return strings.EqualFold(strings.TrimRight(r.URL.Path, "/"), "/oauth/consent")
+}
+
 func (s *Server) spaHandler() http.Handler {
 	fileServer := http.FileServer(http.FS(s.StaticFS))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -459,6 +467,9 @@ func (s *Server) spaHandler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Vary", "X-Ingress-Path")
+		if oauthConsentShell(r) {
+			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		}
 		_, _ = w.Write([]byte(shell))
 	})
 }

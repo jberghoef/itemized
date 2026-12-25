@@ -14,10 +14,36 @@ import (
 	"testing/fstest"
 	"time"
 
+	oauth2 "authelia.com/provider/oauth2"
 	"itemized/internal/auth"
 	"itemized/internal/db"
 	"itemized/internal/oauth"
 )
+
+type countingClientAuthenticationStrategy struct {
+	delegate oauth2.ClientAuthenticationStrategy
+	calls    int
+}
+
+func (s *countingClientAuthenticationStrategy) AuthenticateClient(ctx context.Context, r *http.Request, form url.Values, strategy oauth2.EndpointClientAuthStrategy) (oauth2.Client, string, error) {
+	s.calls++
+	return s.delegate.AuthenticateClient(ctx, r, form, strategy)
+}
+
+func (s *countingClientAuthenticationStrategy) AuthMethodsSupported(ctx context.Context) []string {
+	return s.delegate.AuthMethodsSupported(ctx)
+}
+
+func countOAuthClientAuthentications(t *testing.T, srv *Server, issuer string) *countingClientAuthenticationStrategy {
+	t.Helper()
+	provider, err := srv.OAuth.Provider(oauth.WithIssuer(context.Background(), issuer), issuer)
+	if err != nil {
+		t.Fatalf("oauth provider: %v", err)
+	}
+	counter := &countingClientAuthenticationStrategy{delegate: provider.Config.ClientAuthenticationStrategy}
+	provider.Config.ClientAuthenticationStrategy = counter
+	return counter
+}
 
 func newOAuthAPITestServer(t *testing.T, baseURL, basePath string) (*Server, http.Handler, string, string) {
 	t.Helper()
@@ -71,6 +97,15 @@ func oauthFormRequest(handler http.Handler, method, path string, form url.Values
 		req.Header.Set("Origin", origin)
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
 	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+	return recorder
+}
+
+func oauthBasicFormRequest(handler http.Handler, path string, form url.Values, clientID, secret string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth(clientID, secret)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, req)
 	return recorder
@@ -325,22 +360,149 @@ func TestOAuthConsentOriginAndFrameProtection(t *testing.T) {
 	if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
 		t.Fatalf("consent CSP = %q", got)
 	}
+	for _, path := range []string{"/oauth/consent/", "/OAuth/Consent"} {
+		response = oauthFormRequest(handler, http.MethodGet, path, nil, "", "", "")
+		if response.Code != http.StatusOK {
+			t.Fatalf("consent variant %q status = %d", path, response.Code)
+		}
+		if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+			t.Fatalf("consent variant %q CSP = %q", path, got)
+		}
+	}
+	response = oauthFormRequest(handler, http.MethodGet, "/products", nil, "", "", "")
+	if got := response.Header().Get("Content-Security-Policy"); got != "" {
+		t.Fatalf("unrelated SPA route CSP = %q", got)
+	}
+
+	_, baseHandler, _, _ := newOAuthAPITestServer(t, issuer, "/itemized")
+	response = oauthFormRequest(baseHandler, http.MethodGet, "/itemized/OAuth/Consent/", nil, "", "", "")
+	if response.Code != http.StatusOK || response.Header().Get("Content-Security-Policy") != "frame-ancestors 'none'" {
+		t.Fatalf("base-path consent status = %d, CSP = %q", response.Code, response.Header().Get("Content-Security-Policy"))
+	}
+
+	_, ingressHandler, _, _ := newOAuthAPITestServer(t, issuer, "/api/hassio_ingress/token")
+	response = oauthFormRequest(ingressHandler, http.MethodGet, "/api/hassio_ingress/token/OAuth/Consent/", nil, "", "", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("ingress consent status = %d", response.Code)
+	}
+	if got := response.Header().Get("Content-Security-Policy"); got != "" {
+		t.Fatalf("Home Assistant ingress CSP = %q", got)
+	}
 }
 
-func TestOAuthTokenRateLimit(t *testing.T) {
+func TestOAuthTokenRateLimitBeforeClientAuthentication(t *testing.T) {
 	srv, handler, _, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
+	secret, client := createOAuthAPIClient(t, srv, "https://client.example.com/callback")
+	counter := countOAuthClientAuthentications(t, srv, "https://itemized.example.com")
 	srv.OAuthTokenLimiter = newLoginRateLimiter(1, time.Minute)
-	first := oauthFormRequest(handler, http.MethodPost, "/oauth/token", url.Values{}, "", "", "")
-	second := oauthFormRequest(handler, http.MethodPost, "/oauth/token", url.Values{}, "", "", "")
-	if first.Code == http.StatusTooManyRequests || second.Code != http.StatusTooManyRequests {
-		t.Fatalf("rate limit statuses = %d, %d", first.Code, second.Code)
+	form := url.Values{
+		"grant_type":    {"unsupported"},
+		"client_id":     {client.ID},
+		"client_secret": {"wrong"},
+	}
+	first := oauthFormRequest(handler, http.MethodPost, "/oauth/token", form, "", "", "")
+	if first.Code == http.StatusTooManyRequests {
+		t.Fatalf("first authentication failure was limited: %d", first.Code)
+	}
+	if counter.calls != 1 {
+		t.Fatalf("authentication calls after first request = %d, want 1", counter.calls)
+	}
+	form.Set("client_secret", secret)
+	second := oauthFormRequest(handler, http.MethodPost, "/oauth/token", form, "", "", "")
+	if second.Code != http.StatusTooManyRequests {
+		t.Fatalf("exhausted client budget status = %d, want 429", second.Code)
+	}
+	if counter.calls != 1 {
+		t.Fatalf("limited request reached client authentication: calls = %d", counter.calls)
+	}
+	_, other := createOAuthAPIClient(t, srv, "https://other.example.com/callback")
+	form.Set("client_id", other.ID)
+	form.Set("client_secret", "wrong")
+	otherResponse := oauthFormRequest(handler, http.MethodPost, "/oauth/token", form, "", "", "")
+	if otherResponse.Code == http.StatusTooManyRequests {
+		t.Fatal("one client exhausted another client's budget")
+	}
+}
+
+func TestOAuthTokenRateLimitBasicAuth(t *testing.T) {
+	srv, handler, _, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
+	secret, client := createOAuthAPIClient(t, srv, "https://client.example.com/callback")
+	counter := countOAuthClientAuthentications(t, srv, "https://itemized.example.com")
+	srv.OAuthTokenLimiter = newLoginRateLimiter(1, time.Minute)
+	form := url.Values{"grant_type": {"unsupported"}}
+	first := oauthBasicFormRequest(handler, "/oauth/token", form, client.ID, "wrong")
+	if first.Code == http.StatusTooManyRequests {
+		t.Fatalf("first basic-auth failure was limited: %d", first.Code)
+	}
+	second := oauthBasicFormRequest(handler, "/oauth/token", form, client.ID, secret)
+	if second.Code != http.StatusTooManyRequests {
+		t.Fatalf("exhausted basic-auth budget status = %d, want 429", second.Code)
+	}
+	if counter.calls != 1 {
+		t.Fatalf("authentication calls = %d, want 1", counter.calls)
+	}
+}
+
+func TestOAuthRevokeRateLimitBeforeClientAuthentication(t *testing.T) {
+	srv, handler, _, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
+	secret, client := createOAuthAPIClient(t, srv, "https://client.example.com/callback")
+	counter := countOAuthClientAuthentications(t, srv, "https://itemized.example.com")
+	srv.OAuthTokenLimiter = newLoginRateLimiter(1, time.Minute)
+	form := url.Values{
+		"token":         {"invalid"},
+		"client_id":     {client.ID},
+		"client_secret": {"wrong"},
+	}
+	first := oauthFormRequest(handler, http.MethodPost, "/oauth/revoke", form, "", "", "")
+	if first.Code == http.StatusTooManyRequests {
+		t.Fatalf("first revocation authentication failure was limited: %d", first.Code)
+	}
+	form.Set("client_secret", secret)
+	second := oauthFormRequest(handler, http.MethodPost, "/oauth/revoke", form, "", "", "")
+	if second.Code != http.StatusTooManyRequests {
+		t.Fatalf("exhausted revocation budget status = %d, want 429", second.Code)
+	}
+	if counter.calls != 1 {
+		t.Fatalf("limited revocation reached client authentication: calls = %d", counter.calls)
+	}
+}
+
+func TestOAuthTokenRateLimitIgnoresGrantErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		grantType  string
+		additional url.Values
+	}{
+		{name: "unsupported grant", grantType: "unsupported"},
+		{name: "invalid grant", grantType: "authorization_code", additional: url.Values{"code": {"invalid"}, "redirect_uri": {"https://client.example.com/callback"}, "code_verifier": {"verifier-verifier-verifier-verifier-verifier"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, handler, _, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
+			secret, client := createOAuthAPIClient(t, srv, "https://client.example.com/callback")
+			counter := countOAuthClientAuthentications(t, srv, "https://itemized.example.com")
+			srv.OAuthTokenLimiter = newLoginRateLimiter(1, time.Minute)
+			form := url.Values{"grant_type": {tc.grantType}, "client_id": {client.ID}, "client_secret": {secret}}
+			for key, values := range tc.additional {
+				form[key] = values
+			}
+			for i := 0; i < 2; i++ {
+				response := oauthFormRequest(handler, http.MethodPost, "/oauth/token", form, "", "", "")
+				if response.Code == http.StatusTooManyRequests {
+					t.Fatalf("grant error %d consumed authentication budget", i+1)
+				}
+			}
+			if counter.calls != 2 {
+				t.Fatalf("authentication calls = %d, want 2", counter.calls)
+			}
+		})
 	}
 }
 
 func TestOAuthTokenRateLimitAllowsValidClientsAfterFailures(t *testing.T) {
 	srv, handler, cookie, _ := newOAuthAPITestServer(t, "https://itemized.example.com", "/")
 	srv.OAuthTokenLimiter = newLoginRateLimiter(1, time.Minute)
-	first := oauthFormRequest(handler, http.MethodPost, "/oauth/token", url.Values{}, "", "", "")
+	unknown := url.Values{"grant_type": {"authorization_code"}, "client_id": {"unknown"}, "client_secret": {"wrong"}}
+	first := oauthFormRequest(handler, http.MethodPost, "/oauth/token", unknown, "", "", "")
 	if first.Code == http.StatusTooManyRequests {
 		t.Fatalf("first failed request was limited: %d", first.Code)
 	}
@@ -349,7 +511,7 @@ func TestOAuthTokenRateLimitAllowsValidClientsAfterFailures(t *testing.T) {
 	if access == "" {
 		t.Fatal("valid client was blocked by earlier failed requests")
 	}
-	limited := oauthFormRequest(handler, http.MethodPost, "/oauth/token", url.Values{}, "", "", "")
+	limited := oauthFormRequest(handler, http.MethodPost, "/oauth/token", unknown, "", "", "")
 	if limited.Code != http.StatusTooManyRequests {
 		t.Fatalf("subsequent failed request status = %d, want 429", limited.Code)
 	}

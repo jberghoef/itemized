@@ -14,6 +14,8 @@ import (
 	hoauth2 "authelia.com/provider/oauth2/handler/oauth2"
 )
 
+const refreshTokenLifespan = 30 * 24 * time.Hour
+
 type OAuthProvider struct {
 	Issuer   string
 	Resource string
@@ -56,13 +58,14 @@ func (s *Service) Provider(ctx context.Context, issuer string) (*OAuthProvider, 
 		TokenEntropy:                 32,
 		RefreshTokenScopes:           []string{},
 		AccessTokenLifespan:          time.Hour,
-		RefreshTokenLifespan:         30 * 24 * time.Hour,
+		RefreshTokenLifespan:         refreshTokenLifespan,
 		RefreshTokenGracePeriod:      30 * time.Second,
 		AuthorizeCodeLifespan:        2 * time.Minute,
 		TokenEndpointAuthMethods:     []string{"client_secret_basic", "client_secret_post"},
 		ProtectedResources:           []string{resource},
 		ProtectedResourceMetadataURL: func(context.Context, *http.Request) string { return ProtectedResourceMetadataURL(normalized) },
 	}
+	config.ClientAuthenticationStrategy = newClientAuthenticationStrategy(s.Store, config)
 	compose.ApplyOAuth21Profile(config)
 	strategy := hoauth2.NewHMACCoreStrategy(config, TokenPrefixFormat)
 	provider := compose.Compose(
