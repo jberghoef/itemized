@@ -985,3 +985,42 @@ func TestOIDCEmailLinkingRefused(t *testing.T) {
 		t.Fatalf("sign in after link: %v", err)
 	}
 }
+
+func TestOIDCLegacyMemberEmailLinkingRefusedWithRoleSync(t *testing.T) {
+	conn, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer conn.Close()
+	svc := NewService(conn)
+	ctx := context.Background()
+	if _, err := svc.SetupAdmin(ctx, "admin@example.com", "password123"); err != nil {
+		t.Fatalf("setup admin: %v", err)
+	}
+	member, err := svc.CreateUser(ctx, "member@example.com", "password123", RoleMember)
+	if err != nil {
+		t.Fatalf("create member: %v", err)
+	}
+	if _, err := conn.Exec(`UPDATE users SET email = ?, email_self_set = 1 WHERE id = ?`, "victim@example.com", member.ID); err != nil {
+		t.Fatalf("seed migrated legacy member: %v", err)
+	}
+	_, err = svc.FindOrLinkOIDCUserWithOptions(ctx, "https://idp.local", "victim", "victim@example.com", OIDCUserOptions{
+		AutoProvision: true,
+		EmailVerified: true,
+		SyncRole:      true,
+		Role:          RoleAdmin,
+	})
+	if !errors.Is(err, ErrLinkRefused) {
+		t.Fatalf("legacy member link error = %v, want ErrLinkRefused", err)
+	}
+	stored, err := svc.GetUser(ctx, member.ID)
+	if err != nil {
+		t.Fatalf("get member: %v", err)
+	}
+	if stored.Role != RoleMember || stored.OIDCIssuer != nil || stored.OIDCSubject != nil {
+		t.Fatalf("refused link changed member: %+v", stored)
+	}
+	if count, err := svc.UserCount(ctx); err != nil || count != 2 {
+		t.Fatalf("refused link provisioned a user: count=%d err=%v", count, err)
+	}
+}
