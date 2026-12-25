@@ -730,10 +730,12 @@ func (s *Server) oidcConfig(ctx context.Context, r *http.Request) auth.OIDCConfi
 		GroupsClaim:   s.getSetting(ctx, "oidc_groups_claim", "OIDC_GROUPS_CLAIM", ""),
 		AdminGroup:    s.getSetting(ctx, "oidc_admin_group", "OIDC_ADMIN_GROUP", ""),
 		AutoProvision: autoProv,
-		// OIDC_RECOVERY restores password login even when Force is saved in
-		// settings, which take precedence over the environment.
-		Force: force && !strings.EqualFold(os.Getenv("OIDC_RECOVERY"), "true"),
+		Force: force,
 	}
+}
+
+func (s *Server) oidcForceActive(cfg auth.OIDCConfig) bool {
+	return cfg.ForceActive() && !strings.EqualFold(os.Getenv("OIDC_RECOVERY"), "true")
 }
 
 func (s *Server) llmConfig(ctx context.Context) llm.Config {
@@ -838,7 +840,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		oidcCfg := s.oidcConfig(r.Context(), r)
 		oidcEnabled = oidcCfg.Enabled()
-		oidcForce = oidcCfg.ForceActive()
+		oidcForce = s.oidcForceActive(oidcCfg)
 	}
 	resp := map[string]any{
 		"initialized":              count > 0,
@@ -913,7 +915,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "disabled in demo mode")
 		return
 	}
-	if s.oidcConfig(r.Context(), r).ForceActive() {
+	if s.oidcForceActive(s.oidcConfig(r.Context(), r)) {
 		writeError(w, http.StatusForbidden, "local password login is disabled; sign in with OIDC")
 		return
 	}

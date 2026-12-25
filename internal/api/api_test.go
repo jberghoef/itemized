@@ -1632,6 +1632,27 @@ func TestOIDCScopesAndAdminGroupCallbackFlow(t *testing.T) {
 	if rec := doReq(t, h, http.MethodPost, "/api/auth/login", login, ""); rec.Code != http.StatusOK {
 		t.Fatalf("recovery: expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
+	rec = doReq(t, h, http.MethodGet, "/api/settings", nil, adminTok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("recovery settings: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var recoverySettings struct {
+		OIDCForce bool `json:"oidc_force"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &recoverySettings); err != nil {
+		t.Fatalf("decode recovery settings: %v", err)
+	}
+	if !recoverySettings.OIDCForce {
+		t.Fatal("recovery settings hid the saved forced-OIDC value")
+	}
+	rec = doReq(t, h, http.MethodPatch, "/api/settings", map[string]any{"oidc_force": recoverySettings.OIDCForce}, adminTok)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save recovery settings: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	t.Setenv("OIDC_RECOVERY", "false")
+	if rec := doReq(t, h, http.MethodPost, "/api/auth/login", login, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("forced OIDC after recovery: expected 403, got %d: %s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestTaxonomyUpdateValidation(t *testing.T) {
