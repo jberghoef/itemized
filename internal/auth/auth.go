@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"itemized/internal/db"
 	"itemized/internal/domain"
+	"itemized/internal/oauth"
 )
 
 const (
@@ -39,13 +40,18 @@ var (
 	ErrAlreadyInitialized = errors.New("application already initialized")
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrUnauthorized       = errors.New("unauthorized")
-	ErrForbidden          = errors.New("forbidden")
-	ErrUserNotFound       = errors.New("user not found")
-	ErrDuplicateEmail     = errors.New("email already in use")
-	ErrInvalidRole        = errors.New("invalid role")
-	ErrInvalidTheme       = errors.New("invalid theme")
-	ErrInvalidLanguage    = errors.New("invalid language")
-	ErrLastAdmin          = errors.New("cannot demote the last administrator")
+	ErrEmailNotVerified   = fmt.Errorf("%w: email not verified by identity provider", ErrUnauthorized)
+	// ErrLinkRefused means an account has the identity's email address but may not
+	// be linked by it.
+	ErrLinkRefused       = fmt.Errorf("%w: account cannot be linked by email", ErrUnauthorized)
+	ErrOIDCAlreadyLinked = errors.New("identity is already linked to another account")
+	ErrForbidden         = errors.New("forbidden")
+	ErrUserNotFound      = errors.New("user not found")
+	ErrDuplicateEmail    = errors.New("email already in use")
+	ErrInvalidRole       = errors.New("invalid role")
+	ErrInvalidTheme      = errors.New("invalid theme")
+	ErrInvalidLanguage   = errors.New("invalid language")
+	ErrLastAdmin         = errors.New("cannot demote the last administrator")
 )
 
 func IsValidTheme(theme string) bool {
@@ -390,7 +396,7 @@ func (s *Service) ResetPassword(ctx context.Context, id int64, newPassword strin
 	defer tx.Rollback()
 
 	now := db.NowUTC()
-	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`, hash, now, id)
+	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, oidc_issuer = NULL, oidc_subject = NULL, updated_at = ? WHERE id = ?`, hash, now, id)
 	if err != nil {
 		return err
 	}
@@ -399,6 +405,9 @@ func (s *Service) ResetPassword(ctx context.Context, id int64, newPassword strin
 		return ErrUserNotFound
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+		return err
+	}
+	if err := oauth.RevokeUserTokensTx(ctx, tx, id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -424,9 +433,9 @@ func (s *Service) UpdateAccount(ctx context.Context, userID, currentSessionID in
 	defer tx.Rollback()
 
 	var existingEmail, existingHash, existingTheme, existingLanguage string
-	var existingQuickActions int
+	var existingQuickActions, emailSelfSet int
 	var existingDefaultPrinterID sql.NullInt64
-	err = tx.QueryRowContext(ctx, `SELECT email, password_hash, theme, quick_actions_enabled, language, default_printer_id FROM users WHERE id = ?`, userID).Scan(&existingEmail, &existingHash, &existingTheme, &existingQuickActions, &existingLanguage, &existingDefaultPrinterID)
+	err = tx.QueryRowContext(ctx, `SELECT email, password_hash, theme, quick_actions_enabled, language, email_self_set, default_printer_id FROM users WHERE id = ?`, userID).Scan(&existingEmail, &existingHash, &existingTheme, &existingQuickActions, &existingLanguage, &emailSelfSet, &existingDefaultPrinterID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrUserNotFound
 	}
@@ -448,6 +457,12 @@ func (s *Service) UpdateAccount(ctx context.Context, userID, currentSessionID in
 	nextEmail := existingEmail
 	if strings.TrimSpace(email) != "" {
 		nextEmail = normalizeEmail(email)
+	}
+	if nextEmail != existingEmail {
+		// Self-service email changes need no password, so a hijacked session
+		// must not pivot into a persistent OIDC login: any self-chosen address
+		// is untrusted for automatic email-match linking, whatever the role.
+		emailSelfSet = 1
 	}
 
 	nextTheme := existingTheme
@@ -505,8 +520,8 @@ func (s *Service) UpdateAccount(ctx context.Context, userID, currentSessionID in
 
 	now := db.NowUTC()
 	_, err = tx.ExecContext(ctx, `
-		UPDATE users SET email = ?, password_hash = ?, theme = ?, quick_actions_enabled = ?, language = ?, default_printer_id = ?, updated_at = ? WHERE id = ?
-	`, nextEmail, nextHash, nextTheme, nextQuickActions, nextLanguage, nextDefaultPrinterID, now, userID)
+		UPDATE users SET email = ?, password_hash = ?, theme = ?, quick_actions_enabled = ?, language = ?, email_self_set = ?, default_printer_id = ?, updated_at = ? WHERE id = ?
+	`, nextEmail, nextHash, nextTheme, nextQuickActions, nextLanguage, emailSelfSet, nextDefaultPrinterID, now, userID)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, ErrDuplicateEmail
@@ -523,6 +538,14 @@ func (s *Service) UpdateAccount(ctx context.Context, userID, currentSessionID in
 			if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
 				return nil, err
 			}
+		}
+		if err := oauth.RevokeUserTokensTx(ctx, tx, userID); err != nil {
+			return nil, err
+		}
+		// A linked OIDC identity is an independent way in; clear it so a
+		// password change fully evicts a hijacked session's persistence.
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET oidc_issuer = NULL, oidc_subject = NULL WHERE id = ?`, userID); err != nil {
+			return nil, err
 		}
 	}
 
@@ -829,6 +852,9 @@ type OIDCUserOptions struct {
 	AutoProvision bool
 	SyncRole      bool
 	Role          string
+	// EmailVerified reports that the provider asserted email_verified for the
+	// email. Without it an identity is never linked to an account by email.
+	EmailVerified bool
 }
 
 // OIDCUserResult holds the resolved user and whether last-admin protection
@@ -838,23 +864,15 @@ type OIDCUserResult struct {
 	RoleDemotionSkipped bool
 }
 
-// FindOrLinkOIDCUser resolves an OIDC identity to a local user.
-// 1. Exact match on (oidc_issuer, oidc_subject).
-// 2. Match by verified email -> links (oidc_issuer, oidc_subject) to that existing user.
-// 3. If autoProvision is true, creates a new member user (or admin if DB is empty).
-func (s *Service) FindOrLinkOIDCUser(ctx context.Context, issuer, subject, email string, autoProvision bool) (*User, error) {
-	res, err := s.FindOrLinkOIDCUserWithOptions(ctx, issuer, subject, email, OIDCUserOptions{
-		AutoProvision: autoProvision,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return res.User, nil
-}
-
 // FindOrLinkOIDCUserWithOptions resolves an OIDC identity to a local user and,
 // when opts.SyncRole is true, synchronizes their role to opts.Role on every
 // login while preserving last-admin lockout protection.
+//
+//  1. Exact match on (oidc_issuer, oidc_subject).
+//  2. Match by verified email -> links (oidc_issuer, oidc_subject) to that existing
+//     user, unless it is already linked or its address was chosen by a member
+//     (ErrLinkRefused).
+//  3. If autoProvision is true, creates a new member user (or admin if DB is empty).
 func (s *Service) FindOrLinkOIDCUserWithOptions(ctx context.Context, issuer, subject, email string, opts OIDCUserOptions) (*OIDCUserResult, error) {
 	if opts.SyncRole && opts.Role != RoleAdmin && opts.Role != RoleMember {
 		return nil, ErrInvalidRole
@@ -915,8 +933,15 @@ func (s *Service) FindOrLinkOIDCUserWithOptions(ctx context.Context, issuer, sub
 
 	normEmail := normalizeEmail(email)
 	if normEmail != "" {
-		err = tx.QueryRowContext(ctx, `SELECT id, role FROM users WHERE email = ?`, normEmail).Scan(&id, &currentRole)
+		var linked, selfSet bool
+		err = tx.QueryRowContext(ctx, `SELECT id, role, COALESCE(oidc_subject, '') != '', email_self_set FROM users WHERE email = ?`, normEmail).Scan(&id, &currentRole, &linked, &selfSet)
 		if err == nil {
+			if !opts.EmailVerified {
+				return nil, ErrEmailNotVerified
+			}
+			if linked || selfSet {
+				return nil, ErrLinkRefused
+			}
 			nextRole, _, demotionSkipped, err := resolveSyncedRole(currentRole)
 			if err != nil {
 				return nil, err
@@ -989,6 +1014,38 @@ func (s *Service) FindOrLinkOIDCUserWithOptions(ctx context.Context, issuer, sub
 		return nil, err
 	}
 	return &OIDCUserResult{User: u}, nil
+}
+
+// LinkOIDC links an identity to a signed-in user who asked for it, replacing any
+// identity they had. The caller must have re-authenticated the user.
+func (s *Service) LinkOIDC(ctx context.Context, userID int64, issuer, subject string) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE users SET oidc_issuer = ?, oidc_subject = ?, updated_at = ?
+		WHERE id = ? AND password_hash NOT LIKE '!%'
+	`, issuer, subject, db.NowUTC(), userID)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return ErrOIDCAlreadyLinked
+		}
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrUserNotFound
+	}
+	return nil
+}
+
+// VerifyPassword reports whether password is the user's local password.
+func (s *Service) VerifyPassword(ctx context.Context, userID int64, password string) (bool, error) {
+	var hash string
+	if err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ?`, userID).Scan(&hash); err != nil {
+		return false, err
+	}
+	return CheckPassword(hash, password), nil
 }
 
 type ctxKey int

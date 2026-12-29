@@ -21,30 +21,30 @@ import (
 )
 
 type Item struct {
-	ID                 int64          `json:"id"`
-	LegacyUUID         *string        `json:"legacy_uuid,omitempty"`
-	ProductID          int64          `json:"product_id"`
-	ProductName        string         `json:"product_name,omitempty"`
-	Name               *string        `json:"name"`
-	VariantID          *int64         `json:"variant_id"`
-	VariantName        string         `json:"variant_name,omitempty"`
-	LocationID         *int64         `json:"location_id"`
-	LocationName       string         `json:"location_name,omitempty"`
-	StoreID            *int64         `json:"store_id"`
-	StoreName          string         `json:"store_name,omitempty"`
-	PriceCents         *int64         `json:"price_cents"`
-	VolumeValue        *float64       `json:"volume_value"`
-	VolumeUnit         *string        `json:"volume_unit"`
-	WeightValue        *float64       `json:"weight_value"`
-	WeightUnit         *string        `json:"weight_unit"`
-	LengthValue        *float64       `json:"length_value"`
-	LengthUnit         *string        `json:"length_unit"`
-	CountValue         *float64       `json:"count_value"`
-	CountUnit          *string        `json:"count_unit"`
-	PurchasedOnDate    *string        `json:"purchased_on_date"`
-	OpenedOnDate       *string        `json:"opened_on_date"`
-	DueOnDate          *string        `json:"due_on_date"`
-	ConsumedOnDate     *string        `json:"consumed_on_date"`
+	ID                 int64                     `json:"id"`
+	LegacyUUID         *string                   `json:"legacy_uuid,omitempty"`
+	ProductID          int64                     `json:"product_id"`
+	ProductName        string                    `json:"product_name,omitempty"`
+	Name               *string                   `json:"name"`
+	VariantID          *int64                    `json:"variant_id"`
+	VariantName        string                    `json:"variant_name,omitempty"`
+	LocationID         *int64                    `json:"location_id"`
+	LocationName       string                    `json:"location_name,omitempty"`
+	StoreID            *int64                    `json:"store_id"`
+	StoreName          string                    `json:"store_name,omitempty"`
+	PriceCents         *int64                    `json:"price_cents"`
+	VolumeValue        *float64                  `json:"volume_value"`
+	VolumeUnit         *string                   `json:"volume_unit"`
+	WeightValue        *float64                  `json:"weight_value"`
+	WeightUnit         *string                   `json:"weight_unit"`
+	LengthValue        *float64                  `json:"length_value"`
+	LengthUnit         *string                   `json:"length_unit"`
+	CountValue         *float64                  `json:"count_value"`
+	CountUnit          *string                   `json:"count_unit"`
+	PurchasedOnDate    *string                   `json:"purchased_on_date"`
+	OpenedOnDate       *string                   `json:"opened_on_date"`
+	DueOnDate          *string                   `json:"due_on_date"`
+	ConsumedOnDate     *string                   `json:"consumed_on_date"`
 	ConsumedReason     *string                   `json:"consumed_reason"`
 	RemainingPercent   *int                      `json:"remaining_percent"`
 	RemainingUpdatedAt *string                   `json:"remaining_updated_at"`
@@ -72,6 +72,23 @@ const itemSelectFromSQL = `
 `
 
 const itemDueDateOrderExpr = `CASE WHEN p.disable_due_date != 0 OR i.due_on_date IS NULL OR i.due_on_date = '' THEN 1 ELSE 0 END ASC, CASE WHEN p.disable_due_date != 0 THEN '' ELSE COALESCE(i.due_on_date, '') END ASC, i.id ASC`
+
+// errItemConsumed refuses opening or moving a consumed item (409).
+var errItemConsumed = errors.New("item is already consumed")
+
+// errVariantNotOwned is returned when a variant does not exist or belongs to
+// another product; distinct from DB errors so callers can answer 422, not 500.
+var errVariantNotOwned = errors.New("variant_id does not belong to this product")
+
+// validateVariantOfProduct reports whether variantID belongs to productID.
+func (s *Server) validateVariantOfProduct(ctx context.Context, q sqlQuerier, variantID, productID int64) error {
+	var owner int64
+	err := q.QueryRowContext(ctx, `SELECT product_id FROM variants WHERE id = ?`, variantID).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && owner != productID) {
+		return errVariantNotOwned
+	}
+	return err
+}
 
 func consumeItemTx(ctx context.Context, tx *sql.Tx, id int64, today, reason, now string) (bool, error) {
 	res, err := tx.ExecContext(ctx, `UPDATE items SET consumed_on_date = ?, consumed_reason = ?, updated_at = ? WHERE id = ? AND consumed_on_date IS NULL`, today, reason, now, id)
@@ -589,6 +606,24 @@ func (s *Server) handleCreateItems(w http.ResponseWriter, r *http.Request) {
 		locID = &v
 	}
 
+	// Reject a variant from another product and an unparseable due date.
+	if req.VariantID != nil {
+		if err := s.validateVariantOfProduct(r.Context(), s.DB, *req.VariantID, p.ID); err != nil {
+			if errors.Is(err, errVariantNotOwned) {
+				writeError(w, http.StatusUnprocessableEntity, err.Error())
+			} else {
+				writeInternalError(w, "create item validate variant", err)
+			}
+			return
+		}
+	}
+	if req.DueOnDate != nil {
+		if _, err := domain.ParseDate(*req.DueOnDate); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "invalid due_on_date")
+			return
+		}
+	}
+
 	purchDate := todayUTC()
 	if req.PurchasedOnDate != nil && *req.PurchasedOnDate != "" {
 		parsed, err := domain.ParseDate(*req.PurchasedOnDate)
@@ -861,6 +896,25 @@ func (s *Server) buildItemUpdateTx(ctx context.Context, tx *sql.Tx, existing *It
 		}
 	}
 
+	// Only values this patch changes are checked, so an item with older bad data
+	// stays editable.
+	if varID != nil && (existing.VariantID == nil || *varID != *existing.VariantID) {
+		if err := s.validateVariantOfProduct(ctx, tx, *varID, existing.ProductID); err != nil {
+			if errors.Is(err, errVariantNotOwned) {
+				return nil, http.StatusUnprocessableEntity, err.Error()
+			}
+			return nil, http.StatusInternalServerError, err.Error()
+		}
+	}
+	for field, v := range map[string]*string{"purchased_on_date": purch, "opened_on_date": opened, "due_on_date": due, "consumed_on_date": consumed} {
+		if _, ok := req[field]; !ok || v == nil {
+			continue
+		}
+		if _, err := domain.ParseDate(*v); err != nil {
+			return nil, http.StatusUnprocessableEntity, "invalid " + field
+		}
+	}
+
 	updateArgs := []any{name, varID, locID, storeID, priceCents, purch, opened, due, consumed, reason, remainingPct, remainingUpdatedAt, notes}
 	updateArgs = append(updateArgs, measurementArgs(nextMeas)...)
 	return &itemPatchResult{
@@ -927,6 +981,8 @@ func (s *Server) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	// Drop a client-sent "id" so lifecycle-only patches are recognized.
+	delete(req, "id")
 
 	tx, err := s.DB.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -1442,6 +1498,10 @@ func (s *Server) handleOpenItem(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, "open item load", err)
 		return
 	}
+	if prev.ConsumedOnDate != nil {
+		writeError(w, http.StatusConflict, errItemConsumed.Error())
+		return
+	}
 	if prev.OpenedOnDate != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"item":           prev,
@@ -1591,6 +1651,10 @@ func (s *Server) handleTransferItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "item or location not found")
 		return
 	}
+	if errors.Is(err, errItemConsumed) {
+		writeError(w, http.StatusConflict, "item is already consumed")
+		return
+	}
 	if err != nil {
 		writeInternalError(w, "transfer item", err)
 		return
@@ -1628,6 +1692,10 @@ func (s *Server) transferSingleItemTx(ctx context.Context, tx *sql.Tx, itemID, t
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// Refuse to move a consumed item.
+	if prev.ConsumedOnDate != nil {
+		return nil, nil, nil, errItemConsumed
+	}
 	_, locMap, err := s.listAllLocationsWith(ctx, tx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -1656,8 +1724,13 @@ func (s *Server) transferSingleItemTx(ctx context.Context, tx *sql.Tx, itemID, t
 		nextDue = domain.FormatDate(domain.CalculateTransferDueDate(todayUTC(), existingDue, fromFreezer, toLoc.IsFreezer, p.DefaultDueDaysOnFreeze, p.DefaultDueDaysOnThaw))
 	}
 	now := db.NowUTC()
-	if _, err := tx.ExecContext(ctx, `UPDATE items SET location_id = ?, due_on_date = ?, updated_at = ? WHERE id = ?`, targetLocID, nextDue, now, itemID); err != nil {
+	// Only move rows that are still unconsumed.
+	res, err := tx.ExecContext(ctx, `UPDATE items SET location_id = ?, due_on_date = ?, updated_at = ? WHERE id = ? AND consumed_on_date IS NULL`, targetLocID, nextDue, now, itemID)
+	if err != nil {
 		return nil, nil, nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, nil, nil, errItemConsumed
 	}
 	updated, err := s.getItemByIDWith(ctx, tx, itemID)
 	return prev, updated, p, err
@@ -1816,6 +1889,13 @@ func (s *Server) handleBulkItems(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "location_id is required for transfer")
 		return
 	}
+	// Validate the due date before applying it to every selected item.
+	if req.Action == "update_due_date" && req.DueOnDate != nil {
+		if _, err := domain.ParseDate(*req.DueOnDate); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "invalid due_on_date")
+			return
+		}
+	}
 
 	type bulkReprint struct {
 		prod    *Product
@@ -1880,7 +1960,7 @@ func (s *Server) handleBulkItems(w http.ResponseWriter, r *http.Request) {
 			}
 		case "transfer":
 			prev, updated, prod, err := s.transferSingleItemTx(r.Context(), tx, id, *req.LocationID)
-			if errors.Is(err, sql.ErrNoRows) {
+			if errors.Is(err, sql.ErrNoRows) || errors.Is(err, errItemConsumed) {
 				continue
 			}
 			if err != nil {
@@ -1901,6 +1981,13 @@ func (s *Server) handleBulkItems(w http.ResponseWriter, r *http.Request) {
 				processed++
 			}
 		case "update_variant":
+			// Skip items whose new variant belongs to another product.
+			if req.VariantID != nil {
+				prev, err := s.getItemByIDWith(r.Context(), tx, id)
+				if err != nil || s.validateVariantOfProduct(r.Context(), tx, *req.VariantID, prev.ProductID) != nil {
+					continue
+				}
+			}
 			res, err := tx.ExecContext(r.Context(), `UPDATE items SET variant_id = ?, updated_at = ? WHERE id = ?`, req.VariantID, now, id)
 			if err != nil {
 				writeInternalError(w, "bulk update variant", err)

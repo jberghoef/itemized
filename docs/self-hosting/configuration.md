@@ -27,6 +27,7 @@ Settings marked **Editable in UI** can be changed anytime under the **Admin** pa
 | `PUID` | `1000` | `99` | No | [Unraid Community Apps](unraid.md) |
 | `PGID` | `1000` | `100` | No | [Unraid Community Apps](unraid.md) |
 | `BASE_URL` | *(request host)* | `https://itemized.example.com` | Only when unset | [Reverse proxy and TLS](README.md#3-reverse-proxy-and-tls) |
+| `MCP_OAUTH_ENABLED` | `false` | `true` | No | [OAuth for MCP clients](../configure/mcp-oauth.md) |
 | `TRUST_PROXY` | `false` | `true` | No | [Reverse proxy and TLS](README.md#3-reverse-proxy-and-tls) |
 | `TRUSTED_PROXIES` | *(empty)* | `172.18.0.2/32,10.0.0.10/32` | No | [Reverse proxy and TLS](README.md#3-reverse-proxy-and-tls) |
 | `BASE_PATH` | `/` | `/itemized` | No | [Subpath and Home Assistant Ingress](README.md#subpath-and-home-assistant-ingress) |
@@ -39,6 +40,7 @@ Settings marked **Editable in UI** can be changed anytime under the **Admin** pa
 | `OIDC_CLIENT_SECRET` | *(empty)* | `secret-value` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |
 | `OIDC_AUTO_PROVISION` | `false` | `true` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |
 | `OIDC_FORCE` | `false` | `true` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |
+| `OIDC_RECOVERY` | `false` | `true` | No | [Linking accounts to single sign-on](../configure/sso-account-linking.md) |
 | `OIDC_SCOPES` | `openid profile email` | `openid profile email groups` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |
 | `OIDC_GROUPS_CLAIM` | `groups` *(when admin group set)* | `entitlements` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |
 | `OIDC_ADMIN_GROUP` | *(disabled)* | `itemized-admins` | Yes | [Household accounts and OIDC SSO](../configure/accounts-and-sso.md) |
@@ -61,6 +63,8 @@ Settings marked **Editable in UI** can be changed anytime under the **Admin** pa
 When `DEMO_MODE=true`, LLM configuration is read exclusively from the `LLM_*` environment variables; any `llm_*` values stored in the database are ignored, and visitors cannot change these settings through the UI or `PATCH /api/settings`. `LLM_API_KEY` is never returned by the API, `LLM_BASE_URL` is redacted to an empty string in demo mode, and AI endpoints share a 5-requests-per-minute per-IP rate limit. Leaving `LLM_PROVIDER` unset keeps all LLM features disabled.
 
 `BASE_URL` must be a stable public URL, never a rotating `/api/hassio_ingress/<token>` address. Itemized rejects Base URL values containing `/api/hassio_ingress/`, and an automatic migration removes such values previously saved in Settings.
+
+`MCP_OAUTH_ENABLED=true` enables the optional OAuth 2.1 authorization server for `/mcp`. It requires a configured HTTPS `BASE_URL` (or HTTPS Base URL saved in Settings), is unavailable in demo mode and `AUTH_MODE=home_assistant`, and does not enable dynamic client registration. The client-facing MCP URL must exactly match the configured Base URL plus `/mcp`, including any subpath. See [OAuth for MCP clients](../configure/mcp-oauth.md) for client setup and reverse-proxy discovery routes.
 
 `TRUSTED_PROXIES` accepts an optional comma-separated list of reverse-proxy IP addresses or CIDR prefixes used to verify the direct TCP peer and peel trusted `X-Forwarded-For` hops for rate limiting. Invalid entries fail fast on startup. When `TRUSTED_PROXIES` is unset and `TRUST_PROXY=true`, itemized trusts forwarding headers only from private or loopback peers and uses the rightmost valid `X-Forwarded-For` IP (single-hop proxy default).
 
