@@ -53,6 +53,7 @@ The full rationale lives in `openspec/changes/mcp-http-loopback/design.md`
   `web/src/components/settings/SsoLinkCard.tsx`,
   `docs/configure/sso-account-linking.md` — OIDC account linking and the legacy provenance backfill
 - `changelog.d/` — changelog fragments
+- `AGENTS.md` — agent instructions for this fork
 
 ## Sync notes (2026-12-28, upstream 1.25.0)
 
