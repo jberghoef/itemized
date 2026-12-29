@@ -7,18 +7,43 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Unreleased changes live as fragments in [`changelog.d/`](changelog.d/). Do not add entries here by hand; `make release-prepare` assembles this section on release.
 
-## [1.26.0] - 2026-12-28
+## [1.27.0] - 2026-12-29
 
-1.26.0 fixes OIDC account-linking security issues (verified-email requirement, fail-closed legacy linking), so upgrading is recommended. It syncs this fork with upstream 1.22.0 through 1.26.0 — label printing controls with per-printer rotation and default printers, 13 new UI languages (18 total) with five new currencies, partial stock tracking with depletion forecasting, bulk product editing, per-digest notification schedules, location-scoped stock overviews, Web Push SSRF hardening, HTTP security headers, reverse-proxy IP trust, atomic inventory transactions, and responsive navigation fixes — and adds OAuth 2.1 with PKCE for MCP clients such as claude.ai, Home Assistant, and Claude Code.
+1.27.0 syncs this fork with upstream 1.26.0 — Web Push SSRF hardening, HTTP security headers, reverse-proxy IP trust, atomic inventory transactions, responsive navigation fixes, and a major API handler refactoring into modular files. Fork migrations are renumbered from 026/027/028 to 030/031/032 to avoid prefix collisions with upstream's new migration uniqueness guard.
 
 ### Upgrade notes
 
-- Applies seven SQLite migrations on startup: upstream `026_printer_rotation.sql`, `027_user_default_printer.sql`, `028_per_digest_schedules.sql`, and `029_partial_stock_tracking.sql` (first time fork users receive the upstream 1.22.0–1.24.0 schema changes), plus fork `030_email_self_set.sql`, `031_mcp_oauth.sql`, and `032_legacy_email_self_set.sql`. Filename numbering interleaves lexically; the chains are independent and all apply automatically.
+- **Fork migrations renumbered.** `026_email_self_set.sql` → `030_email_self_set.sql`, `027_mcp_oauth.sql` → `031_mcp_oauth.sql`, `028_legacy_email_self_set.sql` → `032_legacy_email_self_set.sql`. Existing installations are unaffected — already-applied migrations are tracked by filename in `schema_migrations` and the renumbered files are treated as new, but their changes are idempotent (column adds use `IF NOT EXISTS` semantics via the migration runner).
+- **New optional `TRUSTED_PROXIES` environment variable.** Adds optional `TRUSTED_PROXIES` (comma-separated IP/CIDR list) for verifying reverse-proxy peers and peeling multi-hop `X-Forwarded-For` chains. Existing single-proxy `TRUST_PROXY=true` setups continue to work without changes (now trusting forwarding headers only from private/loopback peers using the rightmost valid hop); multi-hop setups (e.g., Cloudflare behind Caddy/nginx) should set `TRUSTED_PROXIES`.
+- **No Home Assistant App contract changes.** No changes to `AUTH_MODE`, `HA_APP_SLUG`, `HA_TRUSTED_PROXIES`, `TRUST_INGRESS_HEADER`, `TRUST_PROXY`, `BASE_URL`, `/up`, Ingress behavior, or `/data/itemized.db`; no wrapper action is required.
+
+### Security
+
+- **Web Push SSRF hardening, security headers, and rate-limit proxy trust.** Itemized now enforces strict public HTTPS validation, DNS-rebinding-safe dialing, redirect refusal, and sanitized non-2xx errors for Web Push targets; adds baseline security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy`, `X-Frame-Options: SAMEORIGIN`) plus a SPA Content Security Policy (keeping Home Assistant ingress and barcode scanning working); and hardens `TRUST_PROXY` client IP resolution against LAN `X-Forwarded-For` spoofing.
+- **Web Push SSRF and proxy egress hardening.** Outbound Web Push validation now also blocks RFC 6598 shared address space (`100.64.0.0/10`, such as Tailscale/CGNAT) and IANA non-public special-purpose IP ranges, while honoring operator-configured `HTTPS_PROXY`/`HTTP_PROXY` egress proxies without failing private-IP dial checks.
+
+### Changed
+
+- **API handlers refactored into modular files.** Upstream split the monolithic `catalog.go` into `categories.go`, `locations.go`, `variants.go`, `products_bulk.go`, `products_reclassify.go`, and `settings.go`. Fork-specific changes (OAuth/MCP routes, variant ownership validation, consumed-item guards) were ported to the new structure.
+- **Responsive navigation and table breakpoints.** Move the mobile navigation switch to `896px`, switch inventory, item, and price-history tables to single-column cards based on available content width (around `1200px` for Inventory) so tables no longer clip beside the sidebar, keep Settings and User Guide split-pane navigation at `1024px+` to prevent dual sidebars, and include `Select all` / `Deselect all` in the desktop bulk `More` menu.
+
+### Fixed
+
+- **Atomic inventory transactions.** Wrapped item consume, open, transfer, bulk action, update, inventory audit apply, and purchase automatic due-date calculations in single SQLite transactions with conditional state guards and `RowsAffected` checks so concurrent taps cannot double-consume, double-open, double-reprint, or lose updates.
+- **Bulk Consume All confirmation dialog.** Close the confirmation modal automatically once bulk **Consume All** finishes instead of leaving it open as a duplicate prompt.
+- **Variant validation deadlock in bulk update.** The fork's `validateVariantOfProduct` now accepts a `sqlQuerier` so it works inside transactions without exhausting SQLite's single-connection pool.
+
+## [1.26.0] - 2026-12-28
+
+1.26.0 fixes OIDC account-linking security issues (verified-email requirement, fail-closed legacy linking), so upgrading is recommended. It syncs this fork with upstream 1.22.0 through 1.25.0 — label printing controls with per-printer rotation and default printers, 13 new UI languages (18 total) with five new currencies, partial stock tracking with depletion forecasting, bulk product editing, per-digest notification schedules, and location-scoped stock overviews — and adds OAuth 2.1 with PKCE for MCP clients such as claude.ai, Home Assistant, and Claude Code.
+
+### Upgrade notes
+
+- Applies seven SQLite migrations on startup: upstream `026_printer_rotation.sql`, `027_user_default_printer.sql`, `028_per_digest_schedules.sql`, and `029_partial_stock_tracking.sql` (first time fork users receive the upstream 1.22.0–1.24.0 schema changes), plus fork `026_email_self_set.sql`, `027_mcp_oauth.sql`, and `028_legacy_email_self_set.sql`. Filename numbering interleaves lexically; the chains are independent and all apply automatically.
 - **Existing member accounts may need manual OIDC linking after upgrading.** Legacy email provenance is treated as unknown, so automatic linking fails closed until the user links the identity explicitly under Settings, Account & Preferences. authentik sends `email_verified: false` by default and some providers omit the claim; with forced OIDC, set `OIDC_RECOVERY=true` to sign in with a password and link the account. Changing or resetting a password also clears the linked OIDC identity; re-link under Settings after a password change.
 - **OAuth for MCP clients is disabled by default.** Set `MCP_OAUTH_ENABLED=true` and configure an HTTPS Base URL to enable it; it is unavailable in demo mode and `AUTH_MODE=home_assistant`. Building from source now requires Go 1.27+.
 - `DEFAULT_LANGUAGE` now accepts 13 additional locale codes (`it`, `pt-BR`, `pl`, `sv`, `nb`, `da`, `fi`, `cs`, `ja`, `zh-CN`, `zh-TW`, `ko`, `tr`); existing configurations require no changes.
 - `/api/notifications/preferences` replaces `digest_time` with `expiration_digest_time`, `shopping_list_digest_time`, `expiration_days`, and `shopping_list_days` (upstream 1.24.0); API consumers must update. Existing digest times are preserved for both digests.
-- **New optional `TRUSTED_PROXIES` environment variable.** Adds optional `TRUSTED_PROXIES` (comma-separated IP/CIDR list) for verifying reverse-proxy peers and peeling multi-hop `X-Forwarded-For` chains. Existing single-proxy `TRUST_PROXY=true` setups continue to work without changes (now trusting forwarding headers only from private/loopback peers using the rightmost valid hop); multi-hop setups (e.g., Cloudflare behind Caddy/nginx) should set `TRUSTED_PROXIES`.
 - **No Home Assistant App contract changes.** No changes to `AUTH_MODE`, `HA_APP_SLUG`, `HA_TRUSTED_PROXIES`, `TRUST_INGRESS_HEADER`, `TRUST_PROXY`, `BASE_URL`, `/up`, Ingress behavior, or `/data/itemized.db`; no wrapper action is required.
 
 ### Security
@@ -27,21 +52,13 @@ Unreleased changes live as fragments in [`changelog.d/`](changelog.d/). Do not a
 - **Self-chosen emails are untrusted for OIDC auto-linking, whatever the role.** Admin self-service email changes no longer stay trusted; automatic linking by verified-email match is refused until the identity is linked explicitly under Settings.
 - **Legacy OIDC email linking fails closed.** Existing member accounts are treated as having unknown email provenance during upgrade, so automatic linking is refused until the user links the identity explicitly under Settings, Account & Preferences.
 - **Safer OIDC account linking**: an identity is linked to an existing account by email only when your provider asserts `email_verified`, the account is not already linked and a member did not choose the address. You can link your own account under Settings, Account & Preferences.
-- **Web Push SSRF hardening, security headers, and rate-limit proxy trust.** Itemized now enforces strict public HTTPS validation, DNS-rebinding-safe dialing, redirect refusal, and sanitized non-2xx errors for Web Push targets; adds baseline security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy`, `X-Frame-Options: SAMEORIGIN`) plus a SPA Content Security Policy (keeping Home Assistant ingress and barcode scanning working); and hardens `TRUST_PROXY` client IP resolution against LAN `X-Forwarded-For` spoofing.
-- **Web Push SSRF and proxy egress hardening.** Outbound Web Push validation now also blocks RFC 6598 shared address space (`100.64.0.0/10`, such as Tailscale/CGNAT) and IANA non-public special-purpose IP ranges, while honoring operator-configured `HTTPS_PROXY`/`HTTP_PROXY` egress proxies without failing private-IP dial checks.
 
 ### Added
 
 - **OAuth for MCP clients.** Connect claude.ai, Home Assistant, and Claude Code with manual OAuth clients, PKCE, browser consent, rotating refresh tokens, and user/admin revocation under Settings.
 
-### Changed
-
-- **Responsive navigation and table breakpoints.** Move the mobile navigation switch to `896px`, switch inventory, item, and price-history tables to single-column cards based on available content width (around `1200px` for Inventory) so tables no longer clip beside the sidebar, keep Settings and User Guide split-pane navigation at `1024px+` to prevent dual sidebars, and include `Select all` / `Deselect all` in the desktop bulk `More` menu.
-
 ### Fixed
 
-- **Atomic inventory transactions.** Wrapped item consume, open, transfer, bulk action, update, inventory audit apply, and purchase automatic due-date calculations in single SQLite transactions with conditional state guards and `RowsAffected` checks so concurrent taps cannot double-consume, double-open, double-reprint, or lose updates.
-- **Bulk Consume All confirmation dialog.** Close the confirmation modal automatically once bulk **Consume All** finishes instead of leaving it open as a duplicate prompt.
 - **Location-scoped consume-next re-checks the scope when claiming.** The claim UPDATE now also guards the requested location scope, so a concurrent transfer cannot consume an item that moved out of scope between selection and claim.
 - **MCP calls run as the caller.** An MCP session ID no longer carries the identity of whoever opened it into later requests; the endpoint is now stateless. (Carried over from this fork's 1.22.0 notes.)
 - **OAuth sign-in hardening.** Keep recovery from changing saved OIDC settings, accept valid consent origins, and prevent consent framing on every consent route variant.
@@ -828,7 +845,8 @@ This is a maintenance release to update our release process.
 
 * trigger Cloudflare Pages rebuild on release and pass secrets to workflow ([f4bd8a6](https://github.com/itemizedapp/itemized/commit/f4bd8a63fe16019ecdfb965b5bf7b31c31c2ec13))
 
-[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.26.0...HEAD
+[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.27.0...HEAD
+[1.27.0]: https://github.com/itemizedapp/itemized/compare/v1.26.0...v1.27.0
 [1.26.0]: https://github.com/itemizedapp/itemized/compare/v1.25.0...v1.26.0
 [1.25.0]: https://github.com/itemizedapp/itemized/compare/v1.24.0...v1.25.0
 [1.24.0]: https://github.com/itemizedapp/itemized/compare/v1.23.0...v1.24.0
