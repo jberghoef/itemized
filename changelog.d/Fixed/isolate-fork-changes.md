@@ -1,1 +1,0 @@
-- **Upgrading from 1.26.0 works again.** 1.27.0 failed to start on existing installations and lost OAuth sign-in, SSO linking and `OIDC_RECOVERY`.
