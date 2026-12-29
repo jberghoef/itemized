@@ -16,6 +16,7 @@ import (
 	"itemized/internal/db"
 	"itemized/internal/demo"
 	"itemized/internal/media"
+	"itemized/internal/mcp"
 	"itemized/internal/notify"
 	"itemized/internal/updates"
 	"itemized/web"
@@ -43,6 +44,7 @@ func main() {
 	}
 
 	srv := api.NewServer(conn, staticFS)
+	srv.MCPOAuthEnabled = strings.EqualFold(strings.TrimSpace(os.Getenv("MCP_OAUTH_ENABLED")), "true")
 	if v := web.AppVersion(); v != "" {
 		srv.AppVersion = v
 	}
@@ -136,6 +138,9 @@ func main() {
 		srv.UpdateChecker = checker
 		checker.Start(bgCtx)
 	}
+
+	// After all configuration: the handler reads the app version when built.
+	srv.MCPHandler = mcp.NewHandler(srv)
 
 	httpServer := &http.Server{
 		Addr:              ":" + port,

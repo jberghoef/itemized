@@ -27,6 +27,7 @@ import (
 	"itemized/internal/llm"
 	"itemized/internal/media"
 	"itemized/internal/notify"
+	"itemized/internal/oauth"
 	"itemized/internal/printer"
 	"itemized/internal/upc"
 	"itemized/internal/updates"
@@ -81,6 +82,19 @@ type Server struct {
 	HAAppSlug              string
 	AppVersion             string
 	UpdateChecker          *updates.Checker
+	OAuth                  *oauth.Service
+	MCPOAuthEnabled        bool
+	OAuthTokenLimiter      *loginRateLimiter
+	oauthWarningMu         sync.Mutex
+	lastOAuthWarning       string
+	// MCPHandler is the MCP server handler, set externally to avoid a
+	// circular import between api and mcp packages.
+	MCPHandler http.Handler
+
+	// authedAPI is the protected API route table, set by Handler for
+	// in-process MCP tool calls via ServeAuthed.
+	authedAPI http.Handler
+	authedMu  sync.Mutex
 
 	// OnNotificationPrefsChanged is an optional embedder hook invoked after
 	// notification preferences or the household timezone change.
@@ -115,6 +129,8 @@ func NewServer(conn *sql.DB, staticFS fs.FS) *Server {
 		LoginLimiter:        newLoginRateLimiter(defaultLoginRateLimit, defaultLoginRateWindow),
 		PairingStartLimiter: newLoginRateLimiter(defaultPairingStartRateLim, defaultPairingRateLimWindow),
 		PairingPollLimiter:  newLoginRateLimiter(defaultPairingPollRateLim, defaultPairingRateLimWindow),
+		OAuth:               oauth.NewService(conn),
+		OAuthTokenLimiter:   newLoginRateLimiter(30, time.Minute),
 		TrustProxy:          strings.EqualFold(strings.TrimSpace(os.Getenv("TRUST_PROXY")), "true"),
 		BasePath:            "/",
 		AuthMode:            AuthModeLocal,
@@ -309,6 +325,8 @@ func (s *Server) Handler() http.Handler {
 	authed.HandleFunc("GET /api/labels/batch/pdf", s.handleRenderBatchLabelPDF)
 	authed.HandleFunc("GET /api/labels/{entityType}/{id}/pdf", s.handleRenderLabelPDF)
 
+	s.registerMCPRoutes(mux, authed)
+	s.authedAPI = authed
 	mux.Handle("/api/", s.requireAuthMiddleware(authed))
 
 	// SPA static file fallback
@@ -401,11 +419,19 @@ func (s *Server) requireAuthMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(auth.WithAuth(r.Context(), u, nil)))
 			return
 		}
-		auth.RequireAuth(s.Auth, next).ServeHTTP(w, r)
+		s.requireLocalAuth(next).ServeHTTP(w, r)
 	})
 }
 
 var shellRefPattern = regexp.MustCompile(`(?i)(<(?:script|link)\b[^>]*?\b(?:src|href)=")\./([^"]*)(")`)
+
+func oauthConsentShell(r *http.Request) bool {
+	base := strings.ToLower(basepath.BasePathFromContext(r.Context()))
+	if strings.HasPrefix(base, "/api/hassio_ingress/") {
+		return false
+	}
+	return strings.EqualFold(strings.TrimRight(r.URL.Path, "/"), "/oauth/consent")
+}
 
 func (s *Server) spaHandler() http.Handler {
 	fileServer := http.FileServer(http.FS(s.StaticFS))
@@ -433,6 +459,9 @@ func (s *Server) spaHandler() http.Handler {
 		shell := s.transformSPAShell(string(indexBytes), basepath.BasePathFromContext(r.Context()))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", spaContentSecurityPolicy)
+		if oauthConsentShell(r) {
+			w.Header().Set("Content-Security-Policy", consentCSP)
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Vary", "X-Ingress-Path")
 		_, _ = w.Write([]byte(shell))
@@ -894,6 +923,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 			"default_language":         s.resolveDefaultLanguage(r.Context()).Language,
 			"audit_interval_days":      s.auditIntervalDays(r.Context()),
 			"pairing_enabled":          false,
+			"mcp_oauth_enabled":        false,
 			"demo_mode":                true,
 			"media_uploads_enabled":    false,
 			"media_max_file_size":      s.mediaMaxFileSize(),
@@ -926,7 +956,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		oidcCfg := s.oidcConfig(r.Context(), r)
 		oidcEnabled = oidcCfg.Enabled()
-		oidcForce = oidcCfg.ForceActive()
+		oidcForce = s.oidcForceActive(oidcCfg)
 	}
 	resp := map[string]any{
 		"initialized":              count > 0,
@@ -942,6 +972,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		"default_language":         s.resolveDefaultLanguage(r.Context()).Language,
 		"audit_interval_days":      s.auditIntervalDays(r.Context()),
 		"pairing_enabled":          true,
+		"mcp_oauth_enabled":        s.oauthEnabledStatus(r),
 		"demo_mode":                false,
 		"media_uploads_enabled":    s.MediaStore != nil,
 		"media_max_file_size":      s.mediaMaxFileSize(),
@@ -1005,7 +1036,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "disabled in demo mode")
 		return
 	}
-	if s.oidcConfig(r.Context(), r).ForceActive() {
+	if s.oidcForceActive(s.oidcConfig(r.Context(), r)) {
 		writeError(w, http.StatusForbidden, "local password login is disabled; sign in with OIDC")
 		return
 	}
@@ -1117,8 +1148,13 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "oidc authentication failed")
 		return
 	}
+	if res.LinkUserID != 0 {
+		s.completeOIDCLink(w, r, res)
+		return
+	}
 	opts := auth.OIDCUserOptions{
 		AutoProvision: cfg.AutoProvision,
+		EmailVerified: res.EmailVerified,
 	}
 	if cfg.AdminGroupEnabled() {
 		opts.SyncRole = true
@@ -1130,7 +1166,12 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	userRes, err := s.Auth.FindOrLinkOIDCUserWithOptions(r.Context(), res.Issuer, res.Subject, res.Email, opts)
 	if err != nil {
-		writeError(w, http.StatusForbidden, "no matching household account")
+		log.Printf("oidc: resolve account: %v", err)
+		msg := "no matching household account"
+		if errors.Is(err, auth.ErrEmailNotVerified) || errors.Is(err, auth.ErrLinkRefused) {
+			msg = "this account is not linked to single sign-on: sign in with your password and link it under Settings"
+		}
+		writeError(w, http.StatusForbidden, msg)
 		return
 	}
 	user := userRes.User

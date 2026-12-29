@@ -2135,6 +2135,9 @@ var grandfatheredMigrationDuplicates = map[string]map[string]bool{
 		"024_category_default_location.sql": true,
 		"024_user_language.sql":             true,
 	},
+	"026": {"026_email_self_set.sql": true, "026_printer_rotation.sql": true},
+	"027": {"027_mcp_oauth.sql": true, "027_user_default_printer.sql": true},
+	"028": {"028_legacy_email_self_set.sql": true, "028_per_digest_schedules.sql": true},
 }
 
 func validateMigrationFilenames(names []string) error {
@@ -2166,6 +2169,16 @@ func validateMigrationFilenames(names []string) error {
 		seenPrefixes[prefix] = name
 	}
 	return nil
+}
+
+// Releases up to 1.26.0 recorded these names in schema_migrations; renaming one
+// runs it again on upgrade and the server fails to start.
+func TestReleasedMigrationNamesKept(t *testing.T) {
+	for _, name := range []string{"026_email_self_set.sql", "027_mcp_oauth.sql", "028_legacy_email_self_set.sql"} {
+		if _, err := migrationsFS.ReadFile("migrations/" + name); err != nil {
+			t.Errorf("released migration renamed or removed: %s", name)
+		}
+	}
 }
 
 func TestMigrationFilenamesAndUniquePrefixes(t *testing.T) {
@@ -2243,4 +2256,80 @@ func TestMigrationFilenamesAndUniquePrefixes(t *testing.T) {
 			}
 		}
 	})
+}
+func TestLegacyMemberEmailSelfSetBackfill(t *testing.T) {
+	rawDB, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "legacy-email.db"))
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	defer rawDB.Close()
+	rawDB.SetMaxOpenConns(1)
+	if _, err := rawDB.Exec(`CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		t.Fatalf("create schema_migrations: %v", err)
+	}
+	entries, err := migrationsFS.ReadDir("migrations")
+	if err != nil {
+		t.Fatalf("read migrations: %v", err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() && entry.Name() < "026_email_self_set.sql" {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	now := NowUTC()
+	for _, name := range names {
+		body, err := migrationsFS.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if _, err := rawDB.Exec(string(body)); err != nil {
+			t.Fatalf("exec %s: %v", name, err)
+		}
+		if _, err := rawDB.Exec(`INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, name, now); err != nil {
+			t.Fatalf("record %s: %v", name, err)
+		}
+	}
+	for _, user := range []struct {
+		email string
+		role  string
+	}{
+		{"admin@example.com", "admin"},
+		{"member@example.com", "member"},
+	} {
+		if _, err := rawDB.Exec(`INSERT INTO users (email, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, user.email, "hash", user.role, now, now); err != nil {
+			t.Fatalf("seed %s: %v", user.email, err)
+		}
+	}
+	if _, err := rawDB.Exec(`UPDATE users SET email = ? WHERE email = ?`, "victim@example.com", "member@example.com"); err != nil {
+		t.Fatalf("change legacy member email: %v", err)
+	}
+	if err := Migrate(rawDB); err != nil {
+		t.Fatalf("Migrate legacy email database: %v", err)
+	}
+	var memberSelfSet int
+	if err := rawDB.QueryRow(`SELECT email_self_set FROM users WHERE email = ?`, "victim@example.com").Scan(&memberSelfSet); err != nil {
+		t.Fatalf("query legacy member: %v", err)
+	}
+	if memberSelfSet != 1 {
+		t.Fatalf("legacy member email_self_set = %d, want 1", memberSelfSet)
+	}
+	var adminSelfSet int
+	if err := rawDB.QueryRow(`SELECT email_self_set FROM users WHERE email = ?`, "admin@example.com").Scan(&adminSelfSet); err != nil {
+		t.Fatalf("query legacy admin: %v", err)
+	}
+	if adminSelfSet != 0 {
+		t.Fatalf("legacy admin email_self_set = %d, want 0", adminSelfSet)
+	}
+	if _, err := rawDB.Exec(`INSERT INTO users (email, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, "new-member@example.com", "hash", "member", now, now); err != nil {
+		t.Fatalf("create new member: %v", err)
+	}
+	var newMemberSelfSet int
+	if err := rawDB.QueryRow(`SELECT email_self_set FROM users WHERE email = ?`, "new-member@example.com").Scan(&newMemberSelfSet); err != nil {
+		t.Fatalf("query new member: %v", err)
+	}
+	if newMemberSelfSet != 0 {
+		t.Fatalf("new member email_self_set = %d, want 0", newMemberSelfSet)
+	}
 }

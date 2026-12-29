@@ -39,6 +39,22 @@ export interface APIToken {
   created_at: string;
 }
 
+export interface OAuthClient {
+  id: string;
+  user_id: number;
+  name: string;
+  redirect_uris: string[];
+  created_at: string;
+  user_email?: string;
+}
+
+export interface OAuthConsentDetails {
+  client_name: string;
+  redirect_host: string;
+  user_email: string;
+  loopback: boolean;
+}
+
 export interface UpdateAvailable {
   latest_version: string;
   release_url: string;
@@ -60,6 +76,7 @@ export interface AuthStatus {
   default_language?: string;
   audit_interval_days?: number;
   pairing_enabled?: boolean;
+  mcp_oauth_enabled?: boolean;
   ha_app_slug?: string;
   demo_mode?: boolean;
   demo_reset_at?: string;

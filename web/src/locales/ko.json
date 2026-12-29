@@ -80,6 +80,12 @@
       "updateAccount": "계정 업데이트",
       "accountUpdated": "계정을 업데이트했어요.",
       "accountUpdateError": "계정을 업데이트하지 못했어요",
+      "ssoTitle": "Single sign-on",
+      "ssoLinked": "This account is linked to single sign-on.",
+      "ssoNotLinked": "This account is not linked to single sign-on.",
+      "ssoLink": "Link single sign-on",
+      "ssoRelink": "Link another identity",
+      "ssoLinkError": "Failed to start linking",
       "appearance": "화면 스타일",
       "appearanceDemoDescription": "이 브라우저의 테마를 선택하세요. 변경 사항은 이 데모 세션에 로컬로 적용돼요.",
       "appearanceDescription": "itemized 화면 테마를 선택하세요. 시스템은 기기의 라이트/다크 설정을 자동으로 따라가요.",
@@ -156,7 +162,8 @@
       "general": "일반",
       "usersSso": "사용자 및 SSO",
       "ai": "AI 및 분류",
-      "printing": "라벨 출력"
+      "printing": "라벨 출력",
+      "oauthClients": "OAuth Clients"
     },
     "ai": {
       "title": "LLM 분류 및 영수증 매칭 (선택)",
@@ -452,6 +459,36 @@
       "invalidTemplate": "잘못된 템플릿",
       "resetToDefault": "기본값으로 재설정",
       "templateReset": "{{entity}} 템플릿을 기본값으로 재설정했어요."
+    },
+    "oauthClients": {
+      "title": "OAuth Clients",
+      "description": "Connect claude.ai, Home Assistant, or Claude Code to your MCP endpoint.",
+      "adminTitle": "OAuth Clients (All Users)",
+      "adminDescription": "Review and revoke MCP clients without deleting user accounts.",
+      "namePlaceholder": "Client name (e.g. Claude)",
+      "nameAriaLabel": "OAuth client name",
+      "redirectsLabel": "Redirect URIs (one per line)",
+      "redirectsPlaceholder": "https://client.example.com/callback",
+      "redirectsAriaLabel": "OAuth redirect URIs",
+      "presets": "Presets:",
+      "claudeCodePort": "Claude Code callback port",
+      "claudeCodeHint": "Claude Code uses",
+      "creating": "Creating...",
+      "create": "Create client",
+      "validationError": "Enter a client name and at least one redirect URI.",
+      "created": "OAuth client \"{{name}}\" created.",
+      "createError": "Failed to create OAuth client",
+      "deleted": "OAuth client \"{{name}}\" deleted.",
+      "deleteError": "Failed to delete OAuth client",
+      "secretWarning": "Copy the client ID and secret now. The secret is shown only once.",
+      "dismiss": "Dismiss",
+      "clientId": "Client ID",
+      "clientSecret": "Client secret",
+      "copy": "Copy",
+      "loadError": "Failed to load OAuth clients.",
+      "empty": "No OAuth clients yet.",
+      "deleteAriaLabel": "Delete OAuth client {{name}}",
+      "delete": "Delete"
     }
   },
   "nav": {
@@ -2144,5 +2181,17 @@
     "openedAndSetToast": "오늘 개봉 처리하고 잔량 {{percent}}%로 설정했습니다.",
     "updatedToast": "잔량을 {{percent}}%로 업데이트했습니다.",
     "updateError": "잔량 비율을 업데이트하지 못했습니다."
+  },
+  "oauthConsent": {
+    "title": "Authorize MCP access",
+    "subtitle": "A client is asking to connect to your itemized inventory.",
+    "loadError": "This authorization request is invalid or is not available to your account.",
+    "client": "Client",
+    "redirectHost": "Redirect host",
+    "signedInAs": "Signed in as",
+    "loopbackWarning": "This client uses a loopback redirect on this device. Only approve it if you started the connection yourself.",
+    "permissionNote": "Approval grants this client access to your inventory through MCP. Consent is required for every authorization.",
+    "deny": "Deny",
+    "approve": "Approve"
   }
 }

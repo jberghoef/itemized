@@ -15,6 +15,7 @@ import (
 	"itemized/internal/api"
 	"itemized/internal/db"
 	"itemized/internal/llm"
+	"itemized/internal/mcp"
 	"itemized/internal/media"
 	"itemized/internal/notify"
 	"itemized/web"
@@ -83,6 +84,7 @@ type Config struct {
 	// DisableEnvFallback ignores process environment variables for embedded
 	// isolation.
 	DisableEnvFallback bool
+	MCPOAuthEnabled    bool
 	// TrustProxy controls whether X-Forwarded-* headers influence request
 	// derived URLs and single-hop client IP extraction.
 	TrustProxy bool
@@ -168,8 +170,10 @@ func New(cfg Config) (*Instance, error) {
 	}
 
 	srv := api.NewServer(cfg.DB, staticFS)
+	srv.MCPHandler = mcp.NewHandler(srv)
 	srv.BaseURLOverride = cfg.BaseURL
 	srv.DisableEnvFallback = cfg.DisableEnvFallback
+	srv.MCPOAuthEnabled = cfg.MCPOAuthEnabled || (!cfg.DisableEnvFallback && strings.EqualFold(strings.TrimSpace(os.Getenv("MCP_OAUTH_ENABLED")), "true"))
 	srv.TrustProxy = cfg.TrustProxy
 	srv.TrustedProxies = cfg.TrustedProxies
 	srv.DisableNetworkPrinters = cfg.DisableNetworkPrinters
