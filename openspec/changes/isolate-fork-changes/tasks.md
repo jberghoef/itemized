@@ -16,14 +16,14 @@
 
 - [x] 3.1 Following `.agents/rules/changelog.md`, add fragments for MCP, OAuth and SSO linking (with `Upgrade note:` lines for migrations and env vars) and, separately, `changelog.d/Fixed/isolate-fork-changes.md` for the merge repair; verify `make release-check` passes
 - [x] 3.2 Run `go test ./...`, `go vet ./...`, `gopls check` on changed Go files, `npm test` in `web`, `make docs-build`, `make docs-check`, `make docs-a11y`, `make i18n-check` and `make build`; verify all pass, then run `graphify update .`
-- [ ] 3.3 Push the work branch to `origin` and open a pull request into `main` with `--repo jberghoef/itemized`; verify CI is green
+- [x] 3.3 Push the work branch to `origin` and open a pull request into `main` with `--repo jberghoef/itemized`; verify CI is green
 
 ## 4. Build the two commits
 
-- [ ] 4.1 Ask consent to fetch upstream; if given, fetch and bring the work branch up to date, then repeat 3.2 and wait for CI on the 3.3 pull request; verify the base commit used is recorded
-- [ ] 4.2 Write the path list that splits the diff from upstream into product and fork-only (including `CHANGELOG.md`, the changelog fragments, `web/package*.json`, `.gitignore`, `Dockerfile`, hunk by hunk where mixed; generated files are listed as rebuilt, not copied); verify every differing path is assigned
-- [ ] 4.3 On a new branch from upstream, check out the product paths, run `make docs-build`, and commit as one commit; verify it passes 3.2 without `graphify update` and contains no fork-only path or content
-- [ ] 4.4 Add the fork-only commit on top; verify `git diff <repaired work branch>` is empty apart from recorded upstream updates
+- [x] 4.1 Ask consent to fetch upstream; if given, fetch and bring the work branch up to date, then repeat 3.2 and wait for CI on the 3.3 pull request; verify the base commit used is recorded
+- [x] 4.2 Write the path list that splits the diff from upstream into product and fork-only (including `CHANGELOG.md`, the changelog fragments, `web/package*.json`, `.gitignore`, `Dockerfile`, hunk by hunk where mixed; generated files are listed as rebuilt, not copied); verify every differing path is assigned
+- [x] 4.3 On a new branch from upstream, check out the product paths, run `make docs-build`, and commit as one commit; verify it passes 3.2 without `graphify update` and contains no fork-only path or content
+- [x] 4.4 Add the fork-only commit on top; verify `git diff <repaired work branch>` is empty apart from recorded upstream updates
 
 ## 5. Publish
 
