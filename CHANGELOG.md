@@ -7,13 +7,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Unreleased changes live as fragments in [`changelog.d/`](changelog.d/). Do not add entries here by hand; `make release-prepare` assembles this section on release.
 
-## [1.27.0] - 2026-12-29
+## [1.27.1] - 2026-12-29
 
-1.27.0 syncs this fork with upstream 1.26.0 — Web Push SSRF hardening, HTTP security headers, reverse-proxy IP trust, atomic inventory transactions, responsive navigation fixes, and a major API handler refactoring into modular files. Fork migrations are renumbered from 026/027/028 to 030/031/032 to avoid prefix collisions with upstream's new migration uniqueness guard.
+1.27.1 delivers security hardening for Web Push, HTTP headers and reverse-proxy IP handling, so upgrading is recommended. It replaces 1.27.0, which was never published: that build failed to start on upgrade from 1.26.0. It also syncs this fork with upstream 1.26.0; see the 1.27.0 entry for the full list of changes.
 
 ### Upgrade notes
 
-- **Fork migrations renumbered.** `026_email_self_set.sql` → `030_email_self_set.sql`, `027_mcp_oauth.sql` → `031_mcp_oauth.sql`, `028_legacy_email_self_set.sql` → `032_legacy_email_self_set.sql`. Existing installations are unaffected — already-applied migrations are tracked by filename in `schema_migrations` and the renumbered files are treated as new, but their changes are idempotent (column adds use `IF NOT EXISTS` semantics via the migration runner).
+- **No new database migrations since 1.26.0.** The migrations shipped up to 1.26.0 keep their names.
+- **New optional `TRUSTED_PROXIES` environment variable.** Multi-hop reverse-proxy setups should set it to a comma-separated IP/CIDR list; `TRUST_PROXY=true` now trusts forwarding headers only from private or loopback peers. A proxy on a public or Tailscale (`100.64.0.0/10`) address must be listed in `TRUSTED_PROXIES`, or all clients share one rate limit.
+
+### Fixed
+
+- **Upgrading from 1.26.0 works again.** 1.27.0 failed to start on existing installations and lost OAuth sign-in, SSO linking and `OIDC_RECOVERY`.
+
+## [1.27.0] - 2026-12-29
+
+Never published; released as part of 1.27.1. It syncs this fork with upstream 1.26.0 — Web Push SSRF hardening, HTTP security headers, reverse-proxy IP trust, atomic inventory transactions, responsive navigation fixes, and a major API handler refactoring into modular files.
+
+### Upgrade notes
+
 - **New optional `TRUSTED_PROXIES` environment variable.** Adds optional `TRUSTED_PROXIES` (comma-separated IP/CIDR list) for verifying reverse-proxy peers and peeling multi-hop `X-Forwarded-For` chains. Existing single-proxy `TRUST_PROXY=true` setups continue to work without changes (now trusting forwarding headers only from private/loopback peers using the rightmost valid hop); multi-hop setups (e.g., Cloudflare behind Caddy/nginx) should set `TRUSTED_PROXIES`.
 - **No Home Assistant App contract changes.** No changes to `AUTH_MODE`, `HA_APP_SLUG`, `HA_TRUSTED_PROXIES`, `TRUST_INGRESS_HEADER`, `TRUST_PROXY`, `BASE_URL`, `/up`, Ingress behavior, or `/data/itemized.db`; no wrapper action is required.
 
@@ -845,7 +857,8 @@ This is a maintenance release to update our release process.
 
 * trigger Cloudflare Pages rebuild on release and pass secrets to workflow ([f4bd8a6](https://github.com/itemizedapp/itemized/commit/f4bd8a63fe16019ecdfb965b5bf7b31c31c2ec13))
 
-[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.27.0...HEAD
+[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.27.1...HEAD
+[1.27.1]: https://github.com/itemizedapp/itemized/compare/v1.27.0...v1.27.1
 [1.27.0]: https://github.com/itemizedapp/itemized/compare/v1.26.0...v1.27.0
 [1.26.0]: https://github.com/itemizedapp/itemized/compare/v1.25.0...v1.26.0
 [1.25.0]: https://github.com/itemizedapp/itemized/compare/v1.24.0...v1.25.0
