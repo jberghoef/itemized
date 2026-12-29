@@ -14,9 +14,7 @@ import (
 )
 
 // existingProductRef mirrors the "existing_product" object REST handlers
-// write on a duplicate product name conflict. It is declared here (not
-// referenced from api) because the api shared layer that defined it is
-// removed by this change.
+// write on a duplicate product name conflict.
 type existingProductRef struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
@@ -32,7 +30,7 @@ type routeErrorBody struct {
 // invoke calls a protected REST route in-process through the api bridge,
 // with the tool's context (which carries the authenticated user), and
 // decodes the JSON response body into out. Error statuses are mapped to tool
-// errors per design decision 6: 400/404/409/422 surface the body's error
+// errors: 400/404/409/422 surface the body's error
 // message (a duplicate name includes the existing product's ID and name),
 // 401/403 an authorization error, 5xx a generic message with details logged.
 func (d *toolDeps) invoke(ctx context.Context, tool, method, path string, query url.Values, body, out any) error {
@@ -86,7 +84,7 @@ func (d *toolDeps) callRoute(ctx context.Context, method, path string, query url
 }
 
 // mapRouteError converts an error status and body from a route call into a
-// tool error (design decision 6).
+// tool error.
 func mapRouteError(tool string, status int, body []byte) error {
 	var eb routeErrorBody
 	_ = json.Unmarshal(body, &eb)

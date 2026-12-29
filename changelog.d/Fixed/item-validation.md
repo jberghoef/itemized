@@ -1,0 +1,1 @@
+- **Stricter item changes.** Consumed items can no longer be opened or moved, and invalid dates or another product's variant are rejected.

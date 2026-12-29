@@ -1,9 +1,7 @@
 {
   "0": "HTTP Handlers & Responses",
   "3": "Users & Auth Service",
-  "5": "App Entrypoint & API Docs Tests",
   "7": "Server Construction & Demo Mode",
-  "8": "Catalog & Item Naming",
   "12": "Domain Model & Measurements",
   "15": "Action Menus & Bulk Bars",
   "19": "Release Tooling",

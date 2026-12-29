@@ -14,9 +14,7 @@ import (
 	"itemized/internal/db"
 )
 
-// HTTP-level handler tests moved from the deleted shared_*_test.go files.
-// They exercise routes that still exist after the upstream restore; the fork
-// fixes they cover live in design decision 4 of openspec/changes/mcp-http-loopback.
+// Handler coverage for item, product and barcode routes.
 
 // TestCatalogErrorPaths covers the status codes the category and location
 // handlers return that were not exercised elsewhere: 404 on get/update/delete
@@ -322,7 +320,7 @@ func TestBulkUpdateRejectsBadValues(t *testing.T) {
 	}
 
 	// A variant that exists but belongs to another product must be skipped
-	// (fork fix, design decision 4), not applied to the item.
+	// not applied to the item.
 	var prodResp struct{ Product Product }
 	rec = doReq(t, h, http.MethodPost, "/api/products", map[string]any{
 		"name": "Bread", "category_id": catID, "default_location_id": locID, "label_print_mode": "none",

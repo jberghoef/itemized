@@ -357,7 +357,7 @@ func TestOAuthConsentOriginAndFrameProtection(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("consent page status = %d, body %s", response.Code, response.Body.String())
 	}
-	if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+	if got := response.Header().Get("Content-Security-Policy"); got != consentCSP {
 		t.Fatalf("consent CSP = %q", got)
 	}
 	for _, path := range []string{"/oauth/consent/", "/OAuth/Consent"} {
@@ -365,18 +365,18 @@ func TestOAuthConsentOriginAndFrameProtection(t *testing.T) {
 		if response.Code != http.StatusOK {
 			t.Fatalf("consent variant %q status = %d", path, response.Code)
 		}
-		if got := response.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+		if got := response.Header().Get("Content-Security-Policy"); got != consentCSP {
 			t.Fatalf("consent variant %q CSP = %q", path, got)
 		}
 	}
 	response = oauthFormRequest(handler, http.MethodGet, "/products", nil, "", "", "")
-	if got := response.Header().Get("Content-Security-Policy"); got != "" {
+	if got := response.Header().Get("Content-Security-Policy"); got != spaContentSecurityPolicy {
 		t.Fatalf("unrelated SPA route CSP = %q", got)
 	}
 
 	_, baseHandler, _, _ := newOAuthAPITestServer(t, issuer, "/itemized")
 	response = oauthFormRequest(baseHandler, http.MethodGet, "/itemized/OAuth/Consent/", nil, "", "", "")
-	if response.Code != http.StatusOK || response.Header().Get("Content-Security-Policy") != "frame-ancestors 'none'" {
+	if response.Code != http.StatusOK || response.Header().Get("Content-Security-Policy") != consentCSP {
 		t.Fatalf("base-path consent status = %d, CSP = %q", response.Code, response.Header().Get("Content-Security-Policy"))
 	}
 
@@ -385,7 +385,7 @@ func TestOAuthConsentOriginAndFrameProtection(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("ingress consent status = %d", response.Code)
 	}
-	if got := response.Header().Get("Content-Security-Policy"); got != "" {
+	if got := response.Header().Get("Content-Security-Policy"); got != spaContentSecurityPolicy {
 		t.Fatalf("Home Assistant ingress CSP = %q", got)
 	}
 }

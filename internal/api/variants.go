@@ -39,7 +39,6 @@ type Variant struct {
 	UpdatedAt          string         `json:"updated_at"`
 }
 
-
 func (s *Server) listVariantsWithBarcodes(ctx context.Context, productID int64) ([]Variant, error) {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT id, product_id, name, volume_value, volume_unit, weight_value, weight_unit, length_value, length_unit, count_value, count_unit, created_at, updated_at
@@ -97,7 +96,6 @@ func (s *Server) listVariantsWithBarcodes(ctx context.Context, productID int64) 
 	}
 	return list, nil
 }
-
 
 func (s *Server) handleCreateVariant(w http.ResponseWriter, r *http.Request) {
 	productID, err := parseIDParam(r, "id")
@@ -380,8 +378,7 @@ func (s *Server) handleCreateBarcode(w http.ResponseWriter, r *http.Request) {
 	if req.DefaultQuantity <= 0 {
 		req.DefaultQuantity = 1
 	}
-	// Fork fix (design decision 4): reject an unknown variant with a clear
-	// 404 instead of leaking the raw foreign-key error.
+	// Answer 404 for an unknown variant instead of leaking the foreign-key error.
 	var variantExists int
 	if err := s.DB.QueryRowContext(r.Context(), `SELECT 1 FROM variants WHERE id = ?`, variantID).Scan(&variantExists); errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "variant not found")
@@ -431,4 +428,3 @@ func (s *Server) handleDeleteBarcode(w http.ResponseWriter, r *http.Request) {
 	s.publishInventoryChanged()
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
-

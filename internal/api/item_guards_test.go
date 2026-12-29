@@ -12,9 +12,7 @@ import (
 	"itemized/internal/db"
 )
 
-// Fork exception tests (design decision 4 of openspec/changes/mcp-http-loopback).
-// Each test fails without the kept change, guarding the exceptions that are
-// re-applied to upstream-owned files after the restore.
+// Guard tests for item and barcode validation and for concurrent consumption.
 
 // TestConcurrentConsumeNextItem runs concurrent consume-next call pairs for
 // products with two unconsumed items. Both calls must succeed and consume
@@ -101,7 +99,7 @@ func TestConcurrentConsumeNextItem(t *testing.T) {
 }
 
 // TestTransferConsumedItemRefused verifies that transferring a consumed item
-// is refused with 409. Upstream moves it silently; the fork refuses.
+// is refused with 409.
 func TestTransferConsumedItemRefused(t *testing.T) {
 	srv, h, tok, catID, locID := setupCatalogTestServer(t)
 	pid, itemID := seedProductWithItem(t, srv, h, tok, catID, locID)
@@ -122,8 +120,8 @@ func TestTransferConsumedItemRefused(t *testing.T) {
 }
 
 // TestOpenConsumedItemRefused verifies that opening a consumed item is
-// refused with 409. Upstream opens it (setting opened_on_date and
-// recalculating the due date); the fork refuses.
+// refused with 409. Without the guard it opens it (setting opened_on_date and
+// recalculating the due date).
 func TestOpenConsumedItemRefused(t *testing.T) {
 	srv, h, tok, catID, locID := setupCatalogTestServer(t)
 	_, itemID := seedProductWithItem(t, srv, h, tok, catID, locID)

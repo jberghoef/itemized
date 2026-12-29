@@ -2135,6 +2135,9 @@ var grandfatheredMigrationDuplicates = map[string]map[string]bool{
 		"024_category_default_location.sql": true,
 		"024_user_language.sql":             true,
 	},
+	"026": {"026_email_self_set.sql": true, "026_printer_rotation.sql": true},
+	"027": {"027_mcp_oauth.sql": true, "027_user_default_printer.sql": true},
+	"028": {"028_legacy_email_self_set.sql": true, "028_per_digest_schedules.sql": true},
 }
 
 func validateMigrationFilenames(names []string) error {
@@ -2166,6 +2169,16 @@ func validateMigrationFilenames(names []string) error {
 		seenPrefixes[prefix] = name
 	}
 	return nil
+}
+
+// Releases up to 1.26.0 recorded these names in schema_migrations; renaming one
+// runs it again on upgrade and the server fails to start.
+func TestReleasedMigrationNamesKept(t *testing.T) {
+	for _, name := range []string{"026_email_self_set.sql", "027_mcp_oauth.sql", "028_legacy_email_self_set.sql"} {
+		if _, err := migrationsFS.ReadFile("migrations/" + name); err != nil {
+			t.Errorf("released migration renamed or removed: %s", name)
+		}
+	}
 }
 
 func TestMigrationFilenamesAndUniquePrefixes(t *testing.T) {
@@ -2260,7 +2273,7 @@ func TestLegacyMemberEmailSelfSetBackfill(t *testing.T) {
 	}
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() && entry.Name() < "030_email_self_set.sql" {
+		if !entry.IsDir() && entry.Name() < "026_email_self_set.sql" {
 			names = append(names, entry.Name())
 		}
 	}
@@ -2320,4 +2333,3 @@ func TestLegacyMemberEmailSelfSetBackfill(t *testing.T) {
 		t.Fatalf("new member email_self_set = %d, want 0", newMemberSelfSet)
 	}
 }
-

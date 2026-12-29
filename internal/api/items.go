@@ -21,40 +21,40 @@ import (
 )
 
 type Item struct {
-	ID                 int64          `json:"id"`
-	LegacyUUID         *string        `json:"legacy_uuid,omitempty"`
-	ProductID          int64          `json:"product_id"`
-	ProductName        string         `json:"product_name,omitempty"`
-	Name               *string        `json:"name"`
-	VariantID          *int64         `json:"variant_id"`
-	VariantName        string         `json:"variant_name,omitempty"`
-	LocationID         *int64         `json:"location_id"`
-	LocationName       string         `json:"location_name,omitempty"`
-	StoreID            *int64         `json:"store_id"`
-	StoreName          string         `json:"store_name,omitempty"`
-	PriceCents         *int64         `json:"price_cents"`
-	VolumeValue        *float64       `json:"volume_value"`
-	VolumeUnit         *string        `json:"volume_unit"`
-	WeightValue        *float64       `json:"weight_value"`
-	WeightUnit         *string        `json:"weight_unit"`
-	LengthValue        *float64       `json:"length_value"`
-	LengthUnit         *string        `json:"length_unit"`
-	CountValue         *float64       `json:"count_value"`
-	CountUnit          *string        `json:"count_unit"`
-	PurchasedOnDate    *string        `json:"purchased_on_date"`
-	OpenedOnDate       *string        `json:"opened_on_date"`
-	DueOnDate          *string        `json:"due_on_date"`
-	ConsumedOnDate     *string        `json:"consumed_on_date"`
+	ID                 int64                     `json:"id"`
+	LegacyUUID         *string                   `json:"legacy_uuid,omitempty"`
+	ProductID          int64                     `json:"product_id"`
+	ProductName        string                    `json:"product_name,omitempty"`
+	Name               *string                   `json:"name"`
+	VariantID          *int64                    `json:"variant_id"`
+	VariantName        string                    `json:"variant_name,omitempty"`
+	LocationID         *int64                    `json:"location_id"`
+	LocationName       string                    `json:"location_name,omitempty"`
+	StoreID            *int64                    `json:"store_id"`
+	StoreName          string                    `json:"store_name,omitempty"`
+	PriceCents         *int64                    `json:"price_cents"`
+	VolumeValue        *float64                  `json:"volume_value"`
+	VolumeUnit         *string                   `json:"volume_unit"`
+	WeightValue        *float64                  `json:"weight_value"`
+	WeightUnit         *string                   `json:"weight_unit"`
+	LengthValue        *float64                  `json:"length_value"`
+	LengthUnit         *string                   `json:"length_unit"`
+	CountValue         *float64                  `json:"count_value"`
+	CountUnit          *string                   `json:"count_unit"`
+	PurchasedOnDate    *string                   `json:"purchased_on_date"`
+	OpenedOnDate       *string                   `json:"opened_on_date"`
+	DueOnDate          *string                   `json:"due_on_date"`
+	ConsumedOnDate     *string                   `json:"consumed_on_date"`
 	ConsumedReason     *string                   `json:"consumed_reason"`
 	RemainingPercent   *int                      `json:"remaining_percent"`
 	RemainingUpdatedAt *string                   `json:"remaining_updated_at"`
 	DepletionForecast  *domain.DepletionForecast `json:"depletion_forecast"`
 	Notes              *string                   `json:"notes"`
-	DisableDueDate     bool           `json:"-"`
-	CustomFields       map[string]any `json:"custom_fields"`
-	SensitiveFieldsSet []string       `json:"sensitive_fields_set,omitempty"`
-	CreatedAt          string         `json:"created_at"`
-	UpdatedAt          string         `json:"updated_at"`
+	DisableDueDate     bool                      `json:"-"`
+	CustomFields       map[string]any            `json:"custom_fields"`
+	SensitiveFieldsSet []string                  `json:"sensitive_fields_set,omitempty"`
+	CreatedAt          string                    `json:"created_at"`
+	UpdatedAt          string                    `json:"updated_at"`
 }
 
 const itemSelectFromSQL = `
@@ -72,19 +72,14 @@ const itemSelectFromSQL = `
 
 const itemDueDateOrderExpr = `CASE WHEN p.disable_due_date != 0 OR i.due_on_date IS NULL OR i.due_on_date = '' THEN 1 ELSE 0 END ASC, CASE WHEN p.disable_due_date != 0 THEN '' ELSE COALESCE(i.due_on_date, '') END ASC, i.id ASC`
 
-// errItemConsumed is returned when an operation targets a consumed item.
-// Fork fix (design decision 4): upstream silently moved or opened consumed
-// items; the fork refuses with 409.
+// errItemConsumed refuses opening or moving a consumed item (409).
 var errItemConsumed = errors.New("item is already consumed")
 
 // errVariantNotOwned is returned when a variant does not exist or belongs to
-// another product. Fork fix (design decision 4); distinct from DB errors so
-// callers can map it to 422 while unexpected failures stay 500.
+// another product; distinct from DB errors so callers can answer 422, not 500.
 var errVariantNotOwned = errors.New("variant_id does not belong to this product")
 
 // validateVariantOfProduct reports whether variantID belongs to productID.
-// Fork fix (design decision 4): upstream's item create/update and bulk
-// update_variant accept a variant from another product.
 func (s *Server) validateVariantOfProduct(ctx context.Context, q sqlQuerier, variantID, productID int64) error {
 	var owner int64
 	err := q.QueryRowContext(ctx, `SELECT product_id FROM variants WHERE id = ?`, variantID).Scan(&owner)
@@ -609,8 +604,7 @@ func (s *Server) handleCreateItems(w http.ResponseWriter, r *http.Request) {
 		locID = &v
 	}
 
-	// Fork fixes (design decision 4): reject a variant from another product
-	// and an unparseable due date, like the shared layer did.
+	// Reject a variant from another product and an unparseable due date.
 	if req.VariantID != nil {
 		if err := s.validateVariantOfProduct(r.Context(), s.DB, *req.VariantID, p.ID); err != nil {
 			if errors.Is(err, errVariantNotOwned) {
@@ -900,8 +894,8 @@ func (s *Server) buildItemUpdateTx(ctx context.Context, tx *sql.Tx, existing *It
 		}
 	}
 
-	// Fork fixes (design decision 4): only values this patch changes are
-	// checked, so an item with older bad data stays editable.
+	// Only values this patch changes are checked, so an item with older bad data
+	// stays editable.
 	if varID != nil && (existing.VariantID == nil || *varID != *existing.VariantID) {
 		if err := s.validateVariantOfProduct(ctx, tx, *varID, existing.ProductID); err != nil {
 			if errors.Is(err, errVariantNotOwned) {
@@ -985,8 +979,7 @@ func (s *Server) handleUpdateItem(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	// Fork fix (design decision 4): drop the client-sent "id" key so
-	// lifecycle-only patches are recognized, like the old shared layer did.
+	// Drop a client-sent "id" so lifecycle-only patches are recognized.
 	delete(req, "id")
 
 	tx, err := s.DB.BeginTx(r.Context(), nil)
@@ -1503,6 +1496,10 @@ func (s *Server) handleOpenItem(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, "open item load", err)
 		return
 	}
+	if prev.ConsumedOnDate != nil {
+		writeError(w, http.StatusConflict, errItemConsumed.Error())
+		return
+	}
 	if prev.OpenedOnDate != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"item":           prev,
@@ -1693,7 +1690,7 @@ func (s *Server) transferSingleItemTx(ctx context.Context, tx *sql.Tx, itemID, t
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// Fork fix (design decision 4): refuse to move a consumed item.
+	// Refuse to move a consumed item.
 	if prev.ConsumedOnDate != nil {
 		return nil, nil, nil, errItemConsumed
 	}
@@ -1725,7 +1722,7 @@ func (s *Server) transferSingleItemTx(ctx context.Context, tx *sql.Tx, itemID, t
 		nextDue = domain.FormatDate(domain.CalculateTransferDueDate(todayUTC(), existingDue, fromFreezer, toLoc.IsFreezer, p.DefaultDueDaysOnFreeze, p.DefaultDueDaysOnThaw))
 	}
 	now := db.NowUTC()
-	// Fork fix (design decision 4): only move rows that are still unconsumed.
+	// Only move rows that are still unconsumed.
 	res, err := tx.ExecContext(ctx, `UPDATE items SET location_id = ?, due_on_date = ?, updated_at = ? WHERE id = ? AND consumed_on_date IS NULL`, targetLocID, nextDue, now, itemID)
 	if err != nil {
 		return nil, nil, nil, err
@@ -1890,8 +1887,7 @@ func (s *Server) handleBulkItems(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "location_id is required for transfer")
 		return
 	}
-	// Fork fix (design decision 4): validate the due date before applying it
-	// to every selected item.
+	// Validate the due date before applying it to every selected item.
 	if req.Action == "update_due_date" && req.DueOnDate != nil {
 		if _, err := domain.ParseDate(*req.DueOnDate); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, "invalid due_on_date")
@@ -1983,9 +1979,7 @@ func (s *Server) handleBulkItems(w http.ResponseWriter, r *http.Request) {
 				processed++
 			}
 		case "update_variant":
-			// Fork fix (design decision 4): like the other bulk actions, skip
-			// items the change does not apply to — here, items whose new
-			// variant belongs to another product.
+			// Skip items whose new variant belongs to another product.
 			if req.VariantID != nil {
 				prev, err := s.getItemByIDWith(r.Context(), tx, id)
 				if err != nil || s.validateVariantOfProduct(r.Context(), tx, *req.VariantID, prev.ProductID) != nil {

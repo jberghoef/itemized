@@ -12,10 +12,8 @@ import (
 	"itemized/internal/domain"
 )
 
-// apiError is an expected business-logic failure that maps to an HTTP status
-// code. Bridge functions return it for client errors (400, 404, 409, 422);
-// unexpected failures stay plain errors. It lives in the bridge file (fork-
-// owned) since the shared layer that defined it is removed.
+// apiError is an expected business-logic failure with its HTTP status;
+// unexpected failures stay plain errors.
 type apiError struct {
 	Status          int
 	Message         string
@@ -58,9 +56,7 @@ func (s *Server) ServeAuthed(w http.ResponseWriter, r *http.Request) {
 }
 
 // scanVariantRow scans one row of the standard variant column list into a
-// Variant with empty barcodes and custom fields. It lives in the bridge file
-// because upstream inlines this scanning in listVariantsWithBarcodes; the
-// bridge needs it for GetVariant and keeps it across upstream restores.
+// Variant with empty barcodes and custom fields.
 func scanVariantRow(rows *sql.Rows) (Variant, error) {
 	var v Variant
 	var volV, wtV, lenV, cntV sql.NullFloat64
@@ -101,7 +97,7 @@ func (s *Server) loadVariantBarcodes(ctx context.Context, variantID int64) ([]Ba
 
 // GetVariant returns a single variant with its barcodes and custom fields.
 // There is no GET /api/variants/{id} route, so MCP reads variants through
-// this bridge function (design decision 3).
+// this bridge function.
 func (s *Server) GetVariant(ctx context.Context, id int64) (*Variant, error) {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT id, product_id, name, volume_value, volume_unit, weight_value, weight_unit,
@@ -154,7 +150,7 @@ func (s *Server) GetVariant(ctx context.Context, id int64) (*Variant, error) {
 // URLs stay in the HTTP handler, so this never prints. alreadyOpened reports
 // the early path for an item that was already open (prev == updated, product
 // nil). It lives in the bridge file because the MCP open_item tool uses it
-// directly (design decision 3); the REST open route calls it and adds
+// directly; the REST open route calls it and adds
 // reprinting on top.
 func (s *Server) OpenItem(ctx context.Context, id int64) (prev *Item, updated *Item, p *Product, alreadyOpened bool, err error) {
 	prev, err = s.getItemByID(ctx, id)
@@ -183,8 +179,8 @@ func (s *Server) OpenItem(ctx context.Context, id int64) (prev *Item, updated *I
 	nextDue := domain.FormatDate(domain.CalculateOpenDueDate(today, existingDue, p.DefaultDueDaysOnOpen))
 	openStr := today.Format(domain.DateLayout)
 	now := db.NowUTC()
-	// Fork fix (design decision 4): only open rows that are still unconsumed;
-	// a concurrent consume between the pre-check and this UPDATE maps to 409.
+	// Only open rows that are still unconsumed; a concurrent consume between the
+	// pre-check and this UPDATE maps to 409.
 	res, err := s.DB.ExecContext(ctx, `UPDATE items SET opened_on_date = ?, due_on_date = ?, updated_at = ? WHERE id = ? AND consumed_on_date IS NULL`, openStr, nextDue, now, id)
 	if err != nil {
 		return nil, nil, nil, false, err
@@ -201,7 +197,7 @@ func (s *Server) OpenItem(ctx context.Context, id int64) (prev *Item, updated *I
 // for freezer changes. It returns the previous and updated item plus the
 // product; label reprinting and PDF URLs stay in the HTTP handler, so this
 // never prints. It lives in the bridge file because the MCP transfer_item
-// tool uses it directly (design decision 3); the REST transfer route calls
+// tool uses it directly; the REST transfer route calls
 // it and adds reprinting on top.
 func (s *Server) TransferItem(ctx context.Context, itemID, targetLocID int64) (prev *Item, updated *Item, p *Product, err error) {
 	prev, updated, p, err = s.transferSingleItem(ctx, itemID, targetLocID)
@@ -231,7 +227,7 @@ type ListItemsParams struct {
 // projection the MCP list_items tool has always returned. GET /api/items
 // returns a narrower integration projection (no price_cents, purchased_on_date
 // or store fields, due_on_date nulled for disable_due_date products), so the
-// tool keeps this bridge function instead of the route (design decision 3).
+// tool keeps this bridge function instead of the route.
 func (s *Server) ListItems(ctx context.Context, params ListItemsParams) ([]Item, error) {
 	status := strings.TrimSpace(params.Status)
 	if status == "" {
@@ -307,10 +303,7 @@ func (s *Server) ListItems(ctx context.Context, params ListItemsParams) ([]Item,
 	return items, nil
 }
 
-// --- Types shared with the MCP layer ---
-// These lived in the deleted shared layer; the MCP tools decode route
-// responses into them and build route request bodies from them, so they stay
-// in this fork-owned file.
+// Input types the MCP tools use to decode and build route bodies.
 
 // ListProductsResult holds the result of listing products.
 type ListProductsResult struct {
@@ -366,10 +359,8 @@ type GetLocationResult struct {
 	Items    []Item    `json:"items"`
 }
 
-// ProductInput is the product create/update body the MCP tools send. It
-// mirrors upstream's unexported productInput (same JSON tags); it is exported
-// here so the mcp package can build route bodies without renaming upstream
-// types.
+// ProductInput mirrors the unexported productInput (same JSON tags), exported
+// so the mcp package can build route bodies.
 type ProductInput struct {
 	Name                        string         `json:"name"`
 	CategoryID                  int64          `json:"category_id"`

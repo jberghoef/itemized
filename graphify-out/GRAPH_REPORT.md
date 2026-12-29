@@ -1,45 +1,45 @@
-# Graph Report - itemized  (2026-12-24)
+# Graph Report - itemized  (2026-12-29)
 
 ## Corpus Check
-- 380 files · ~586,743 words
+- 458 files · ~781,961 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 12 file(s) not represented in the graph (top: (none) 11, .toml 1)
 
 ## Summary
-- 3713 nodes · 14007 edges · 177 communities (158 shown, 19 thin omitted)
-- Extraction: 82% EXTRACTED · 18% INFERRED · 0% AMBIGUOUS · INFERRED: 2544 edges (avg confidence: 0.85)
+- 4311 nodes · 17045 edges · 194 communities (165 shown, 29 thin omitted)
+- Extraction: 82% EXTRACTED · 18% INFERRED · 0% AMBIGUOUS · INFERRED: 2993 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `db749406`
+- Built from commit: `a8792f28`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - HTTP Handlers & Responses
 - Classifier
-- go_pkg_context
+- MiddlewareWithTrust
 - Users & Auth Service
 - .publishInventoryChanged
-- App Entrypoint & API Docs Tests
+- mcp_test.go
 - context.Context
 - Server Construction & Demo Mode
-- Catalog & Item Naming
-- .handleCheckShoppingListProduct
-- NowUTC
+- .buildSettingsUpdatePlan
+- domain/shopping.go
+- Store
 - Store
 - Domain Model & Measurements
 - ProductDetailPage.test.tsx
 - Server
 - Action Menus & Bulk Bars
-- .loadShoppingState
+- .populateProductStats
 - time.Time
 - testing.T
 - Release Tooling
 - Web Package Dependencies
 - ProductsPage
 - CI Deploy Workflows
-- barcodeOverlay.ts
+- BarcodeScanner.tsx
 - ScannerDrawer.tsx
 - Scanner Drawer & Due Dates
 - Shopping Page & Label Printing
@@ -55,36 +55,36 @@
 - Products Page & Scroll Restore
 - Web API Types
 - net/http.Handler
-- ParseHAConfig
+- net/netip.Prefix
 - main
 - itemized_patch
-- .Render
+- TestRenderLabelRotation
 - ref_vitest
 - .BeginAuth
-- BarcodeScanner.tsx
+- Scanner.test.tsx
 - @tanstack/react-query
 - a11y.ts
 - pairingStore
 - HelpPage.tsx
-- mcp_test.go
-- useHelp
+- setupTestServer
+- AiClassificationPanel
 - RenderedLabel
 - compilerOptions
-- api/shopping.go
-- llm/receipt.go
-- with
-- database/sql.DB
-- ThemeContext.tsx
-- .ClassifyWithContext
+- newTestStore
 - .ParseReceipt
-- QrActionPage.tsx
+- with
+- time.Duration
+- ThemeContext.tsx
+- setupBulkProductsTest
+- .ParseReceipt
+- QrActionPage.test.tsx
 - Architecture overview
 - updates/package.json
 - Message
 - mcp-tools.md
 - release
-- shared.go
-- RenderLabel
+- Item
+- MediaSpec
 - lib.ts
 - LabelPrintingPanel.tsx
 - Layout.tsx
@@ -94,15 +94,14 @@
 - ProductDetailPage
 - itemized README
 - search.go
-- CustomFieldImageInputs.test.tsx
-- .MediaReady
-- store_price.go
-- basepath_test.go
-- itemized Changelog
-- MeasurementFields.tsx
-- ItemEditModal.tsx
-- Architecture overview
 - CustomFieldsInputs.tsx
+- .MediaReady
+- newOAuthAPITestServer
+- .computeProductPriceHistory
+- itemized Changelog
+- i18n/index.ts
+- currency.ts
+- Architecture overview
 - TaxonomyPages.tsx
 - tag
 - build.ts
@@ -112,9 +111,9 @@
 - Inventory and expiration tracking
 - time.Duration
 - doReq
-- QuickSearch.tsx
+- ProductsPage.tsx
 - withBase
-- ProductDetailPage.tsx
+- ItemEditModal.tsx
 - compilerOptions
 - .handleUpdatePrinter
 - input
@@ -128,7 +127,7 @@
 - number
 - person
 - manifest.json
-- createShoppingListFetch
+- net/url.Values
 - FakeEventSource
 - pwa-basepath.test.ts
 - release-prepare skill
@@ -147,68 +146,78 @@
 - setupImageTestServer
 - apiFetch
 - i18n/check.ts
-- dependencies
-- GeneralSettingsPanel.tsx
-- setupCustomFieldsTestServer
+- toolDeps
+- GeneralSettingsPanel
+- newHATestServer
 - ModalSheet
-- lucide-react
+- SettingsPage.tsx
 - env
 - notify_time
 - variables
-- semver.go
-- ReceiptMatchModal.test.tsx
+- ProductBulkEditModal.tsx
+- .insertRequest
 - fonts.go
 - ProductsPage.test.tsx
 - pwa.test.ts
 - choose
 - snooze_days
 - trigger
-- Location
-- measurementToPayload
+- github.com/modelcontextprotocol/go-sdk/mcp.CallToolResult
 - MockResizeObserver
-- TestLoadDigestSnapshotNamedItems
+- FormatExpirationMessage
 - MockBarcodeDetector
 - jsdom.d.ts
 - AccountPreferencesPanel.tsx
 - MockBarcodeDetector
-- integrationItem
+- LabelPrintingPanel
 - SettingsPage.test.tsx
 - Variants and barcodes
 - ShoppingBroker
 - docker-entrypoint.sh
-- MediaSpec
-- isPrivateOrLocal
+- RenderLabel
+- Client
 - itemized
 - HierarchySelect
 - i18next.d.ts
 - Translation Glossary
-- TestEncodeZPLZ64RoundTrip
-- FakeEventSource
-- custom_fields.go
+- database/sql.DB
+- .consumeNextItem
+- openConcurrentTestServer
+- registerTools
+- .updateProduct
+- net/http.Client
+- .transferItem
+- .createCategory
+- mcp-oauth.md
+- RawTCPDriver
+- FORK.md — intentional differences from upstream
+- TaxonomyPages.test.tsx
+- configure/sso-account-linking.md
+- Agent instructions
 
 ## God Nodes (most connected - your core abstractions)
-1. `Server` - 323 edges
-2. `doReq()` - 172 edges
-3. `apiFetch()` - 127 edges
-4. `writeJSON()` - 123 edges
-5. `Open()` - 119 edges
-6. `writeError()` - 113 edges
-7. `writeInternalError()` - 113 edges
-8. `NowUTC()` - 99 edges
-9. `NewServer()` - 97 edges
-10. `setupTestServer()` - 78 edges
+1. `Server` - 366 edges
+2. `doReq()` - 203 edges
+3. `Open()` - 137 edges
+4. `apiFetch()` - 135 edges
+5. `writeError()` - 132 edges
+6. `writeJSON()` - 132 edges
+7. `writeInternalError()` - 122 edges
+8. `NowUTC()` - 116 edges
+9. `NewServer()` - 106 edges
+10. `react` - 88 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Monthly salted instance ID hashing` --semantically_similar_to--> `Sensitive custom fields`  [INFERRED] [semantically similar]
-  PRIVACY.md → docs/use/locations-and-categories.md
 - `Architecture tour: scan and purchase` --references--> `ScannerDrawer()`  [EXTRACTED]
   docs/contributing/architecture-tour.md → web/src/components/ScannerDrawer.tsx
-- `Architecture tour: scan and purchase` --references--> `BarcodeScanner`  [EXTRACTED]
-  docs/contributing/architecture-tour.md → web/src/components/BarcodeScanner.tsx
 - `changelog.d fragments` --semantically_similar_to--> `Changelog fragment rules`  [INFERRED] [semantically similar]
   changelog.d/README.md → .agents/rules/changelog.md
-- `Public app embedding facade` --implements--> `Public itemized/app embedding package (1.7.1)`  [INFERRED]
-  docs/contributing/packages.md → CHANGELOG.md
+- `Monthly salted instance ID hashing` --semantically_similar_to--> `Sensitive custom fields`  [INFERRED] [semantically similar]
+  PRIVACY.md → docs/use/locations-and-categories.md
+- `Public app embedding facade` --references--> `CheckpointAndClose()`  [EXTRACTED]
+  docs/contributing/packages.md → app/app.go
+- `Public app embedding facade` --references--> `OpenDB()`  [EXTRACTED]
+  docs/contributing/packages.md → app/app.go
 
 ## Import Cycles
 - None detected.
@@ -219,83 +228,83 @@
 - **Privacy-preserving update check** — privacy_update_check, docs_architecture_internal_updates, privacy_update_receiver_worker, privacy_monthly_salted_hashing [EXTRACTED 1.00]
 - **Home Assistant integration paths** — docs_self_hosting_home_assistant_doc, docs_configure_home_assistant_itemized_hass, docs_configure_home_assistant_blueprints_rest_command_package, docs_configure_api_tokens_and_integrations_personal_api_token [INFERRED 0.85]
 
-## Communities (177 total, 19 thin omitted)
+## Communities (194 total, 29 thin omitted)
 
 ### Community 0 - "HTTP Handlers & Responses"
-Cohesion: 0.10
-Nodes (13): parseConsumeReason(), decodeJSON(), parseIDParam(), writeError(), writeInternalError(), writeJSON(), writeApiError(), ClearSessionCookie() (+5 more)
+Cohesion: 0.08
+Nodes (22): deriveCustomFieldKey(), isValidCustomFieldScope(), isValidCustomFieldType(), normalizeDatePtr(), parseConsumeReason(), parseOptionalLocationIDBody(), parsePositiveQueryInt(), parseProductConsumeOptions() (+14 more)
 
 ### Community 1 - "Classifier"
-Cohesion: 0.21
-Nodes (6): TestConfigEnabledIndependentOfReceiptModel(), withProbeTimeout(), dataURL(), Classifier, Config, ReceiptImage
+Cohesion: 0.24
+Nodes (5): TestConfigEnabledIndependentOfReceiptModel(), dataURL(), Classifier, Config, ReceiptImage
 
-### Community 2 - "go_pkg_context"
-Cohesion: 0.12
-Nodes (13): baseURLResolution, defaultLanguageResolution, llmFeatureProbeResult, shoppingListAddInput, updateCheckResolution, ctxKey, ctxKey, uniqueStrings() (+5 more)
+### Community 2 - "MiddlewareWithTrust"
+Cohesion: 0.33
+Nodes (6): consistentRawPath(), MiddlewareWithTrust(), reconcileRawPath(), stripBase(), TestContextAccessors(), WithBasePath()
 
 ### Community 3 - "Users & Auth Service"
-Cohesion: 0.11
-Nodes (29): APIToken, OIDCUserOptions, OIDCUserResult, Service, Session, User, CheckPassword(), generateRandomToken() (+21 more)
+Cohesion: 0.10
+Nodes (33): APIToken, OIDCUserOptions, OIDCUserResult, Service, Session, User, CheckPassword(), generateRandomToken() (+25 more)
 
 ### Community 4 - ".publishInventoryChanged"
 Cohesion: 0.07
-Nodes (23): ConsumeAllItemsResult, ConsumeItemResult, ConsumeNextItemResult, CreateItemsResult, GetLocationResult, GetProductResult, Item, ListProductsResult (+15 more)
+Nodes (44): bulkItemFields, bulkItemUpdatePlan, bulkLoadedItem, customFieldOp, Item, itemPatchResult, putAwayPlacementResult, variantBarcodeInput (+36 more)
 
-### Community 5 - "App Entrypoint & API Docs Tests"
-Cohesion: 0.18
-Nodes (7): ErrorSpec, EventBroker, integrationsResponse, starterCategoryNode, starterLocationNode, newEventBroker(), newShoppingBroker()
+### Community 5 - "mcp_test.go"
+Cohesion: 0.05
+Nodes (104): apiError, Barcode, BarcodeInput, bulkProductFieldPatch, CategoryInput, ErrorSpec, EventBroker, ExistingProductRef (+96 more)
 
 ### Community 6 - "context.Context"
-Cohesion: 0.05
-Nodes (42): Barcode, Category, CategoryCustomField, CategoryInput, loadedEntityCustomValues, sqlQuerier, StoreLayout, StoreLayoutCategoryRule (+34 more)
+Cohesion: 0.04
+Nodes (54): bulkProductTarget, Category, CategoryCustomField, loadedEntityCustomValues, Location, purchaseWorkflowRequest, shoppingListPending, sqlExecer (+46 more)
 
 ### Community 7 - "Server Construction & Demo Mode"
-Cohesion: 0.07
-Nodes (70): main(), TestAdminUserRoleManagement(), TestAuthStatusPrintersEnabled(), TestAutoReprintOnDueDateChangeAndInventoryAudit(), TestCalculatedRollingAverageDueDays(), TestForceOIDCSettingAndLoginEnforcement(), TestFullAPILifecycle(), TestFuzzyProductSearch() (+62 more)
+Cohesion: 0.06
+Nodes (79): TestAdminUserRoleManagement(), TestAuthStatusPrintersEnabled(), TestAutoReprintOnDueDateChangeAndInventoryAudit(), TestCalculatedRollingAverageDueDays(), TestForceOIDCSettingAndLoginEnforcement(), TestFullAPILifecycle(), TestFuzzyProductSearch(), TestMergeProductsAndAliasResolution() (+71 more)
 
-### Community 8 - "Catalog & Item Naming"
-Cohesion: 0.08
-Nodes (21): batchLabelEntry, receiptApplyRequest, receiptApplyUpdate, shoppingListCheckInput, leadingCommaPrefix(), prefixMatches(), normalizeDatePtr(), parsePositiveJSONInt64() (+13 more)
+### Community 8 - ".buildSettingsUpdatePlan"
+Cohesion: 0.13
+Nodes (24): receiptApplyRequest, receiptApplyUpdate, settingsPatch, settingsUpdatePlan, shoppingListCheckInput, parseStrictPositiveInt64(), newSettingsUpdatePlan(), parsePatchBoundedInt() (+16 more)
 
-### Community 9 - ".handleCheckShoppingListProduct"
-Cohesion: 0.23
-Nodes (5): ShoppingListItem, shoppingListPending, buildShoppingListItem(), pinProductToShoppingListTx(), shoppingListBaseNeed()
+### Community 9 - "domain/shopping.go"
+Cohesion: 0.13
+Nodes (21): ShoppingListItem, LayoutCategoryNode, ResolvedLayoutCategory, StoreLayoutRule, buildShoppingListItem(), shoppingListBaseNeed(), CalculatePurchaseDueDate(), CalculateRollingAverageDueDays() (+13 more)
 
-### Community 10 - "NowUTC"
-Cohesion: 0.11
-Nodes (22): BarcodeInput, customFieldOp, LocationInput, ProductInput, sqlExecer, VariantInput, boolToInt(), resolveProductDefaultLocationTx() (+14 more)
+### Community 10 - "Store"
+Cohesion: 0.13
+Nodes (7): formatTime(), hashValue(), issuerFromContext(), scanClient(), randomToken(), rowScanner, Store
 
 ### Community 11 - "Store"
-Cohesion: 0.15
-Nodes (8): ValidateDigestTime(), isDueWindow(), DeliveryResult, Preferences, Scheduler, Store, TargetSummary, WebPushConfig
+Cohesion: 0.09
+Nodes (19): AllDigestDays(), parseDigestDays(), resolveDigestSchedule(), TestValidateTimezone(), ValidateDigestDays(), ValidateDigestTime(), ValidateTimezone(), containsDay() (+11 more)
 
 ### Community 12 - "Domain Model & Measurements"
-Cohesion: 0.08
-Nodes (52): ResolveCandidate, LayoutCategoryNode, Measurement, measurementDimension, ResolvedLayoutCategory, StoreLayoutRule, UnitPrice, unitSpec (+44 more)
+Cohesion: 0.12
+Nodes (32): trackedProductMeta, Measurement, measurementDimension, UnitPrice, firstPositiveMeasurementValueAndUnit(), preserveUnitClearValue(), Seed(), measurementDimensions() (+24 more)
 
 ### Community 13 - "ProductDetailPage.test.tsx"
-Cohesion: 0.31
-Nodes (8): chooseMenuItem(), editItemViaMenu(), editMenuPrintItem(), jsonResponse(), MOCK_PRODUCT_RESPONSE, mockBaseFetch(), openItemMenu(), renderDetail()
+Cohesion: 0.36
+Nodes (7): chooseMenuItem(), editItemViaMenu(), editMenuPrintItem(), jsonResponse(), MOCK_PRODUCT_RESPONSE, mockBaseFetch(), openItemMenu()
 
 ### Community 14 - "Server"
-Cohesion: 0.09
-Nodes (12): loginRateLimiter, Server, TestDisableEnvFallbackIsolation(), bearerToken(), clientIP(), pruneTimes(), stripPort(), receiptImageMIME() (+4 more)
+Cohesion: 0.04
+Nodes (33): availablePrinter, baseURLResolution, batchLabelEntry, defaultLanguageResolution, ListItemsParams, PrinterRecord, Server, updateCheckResolution (+25 more)
 
 ### Community 15 - "Action Menus & Bulk Bars"
-Cohesion: 0.09
-Nodes (32): ActionMenu(), ActionMenuGroup, ActionMenuGroups(), ActionMenuGroupsProps, ActionMenuItem, ActionMenuProps, ActionMenuSheet(), ActionMenuSheetProps (+24 more)
+Cohesion: 0.07
+Nodes (41): i18next, react-dom, dependencies, i18next@^27.2.16, lucide-react@^0.475.0, react@^19.0.0, react-dom@^19.0.0, react-i18next@^18.0.4 (+33 more)
 
-### Community 16 - ".loadShoppingState"
-Cohesion: 0.10
-Nodes (12): PrinterRecord, rowScanner, nullFloatPtr(), nullInt64Ptr(), nullIntPtr(), nullStrPtr(), scanProduct(), measurementFromSQL() (+4 more)
+### Community 16 - ".populateProductStats"
+Cohesion: 0.13
+Nodes (12): Product, ProductLocationCount, rowScanner, buildLocationCounts(), matchAndRankProducts(), nullFloatPtr(), scanProduct(), nullFloat64Ptr() (+4 more)
 
 ### Community 17 - "time.Time"
-Cohesion: 0.31
-Nodes (10): alignNextReset(), dateOnly(), IsDueSoon(), IsLowStock(), IsOnShoppingList(), IsOverdue(), LowStockAmount(), TestShoppingListAndDuePredicates() (+2 more)
+Cohesion: 0.09
+Nodes (33): loginRateLimiter, ProductPartialForecast, Querier, ConsumptionSample, DepletionForecast, OpenedItemInput, pruneTimes(), TestLoginRateLimiterReservationReleasesWithoutCharge() (+25 more)
 
 ### Community 18 - "testing.T"
-Cohesion: 0.05
-Nodes (77): apiExampleBlock, containsSubstr(), TestPATDeniedCategoryCustomFieldMutationsHomeAssistantMode(), TestSensitiveRevealHomeAssistantMode(), readNextSSEEvent(), TestEventsStreamAuthAndMutations(), decodeStatus(), haRequest() (+69 more)
+Cohesion: 0.04
+Nodes (87): apiExampleBlock, llmOverrideServer(), TestLLMOverrideHidesSettingsAndStaysActive(), TestLLMOverrideRejectsSettingMutations(), TestNotificationPrefsCallbackOnSettingsTimezoneChange(), newSubpathServer(), requestWithPrefix(), TestSubpathBaseURLPrecedence() (+79 more)
 
 ### Community 19 - "Release Tooling"
 Cohesion: 0.13
@@ -306,180 +315,180 @@ Cohesion: 0.08
 Nodes (36): @axe-core/playwright, gray-matter, jsdom, marked, tailwindcss, @tailwindcss/vite, @testing-library/jest-dom, tsx (+28 more)
 
 ### Community 21 - "ProductsPage"
-Cohesion: 0.08
-Nodes (28): invalidateInventoryQueries(), executeDeleteProduct(), ProductsPage(), dismissStatusToast(), dismissUndoToast(), executeBulkConsumeAll(), executeBulkDelete(), handleBulkAddToShoppingList() (+20 more)
+Cohesion: 0.07
+Nodes (22): ProductsPage(), dismissStatusToast(), dismissUndoToast(), executeBulkConsumeAll(), handleBulkAddToShoppingList(), handleBulkConsume(), handleBulkMarkBought(), handleBulkMarkSpoiled() (+14 more)
 
 ### Community 22 - "CI Deploy Workflows"
 Cohesion: 0.07
 Nodes (34): run, defaults, if, needs, runs-on, steps, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (+26 more)
 
-### Community 23 - "barcodeOverlay.ts"
-Cohesion: 0.20
-Nodes (15): buildCornerBracketPaths(), clamp(), computeScanOverlayGeometry(), extractNativeDetectorQuad(), extractZxingQuad(), isFinitePoint(), NativeBarcodeHitLike, Point2D (+7 more)
+### Community 23 - "BarcodeScanner.tsx"
+Cohesion: 0.10
+Nodes (33): zxing-wasm, zxing-wasm@^3.1.7, buildCornerBracketPaths(), clamp(), computeScanOverlayGeometry(), extractNativeDetectorQuad(), extractZxingQuad(), isFinitePoint() (+25 more)
 
 ### Community 24 - "ScannerDrawer.tsx"
-Cohesion: 0.15
-Nodes (27): Item, useCurrencyCode(), usePrintersEnabled(), EMPTY_MEASUREMENT, hasPositiveMeasurement(), measurementFromEntity(), measurementFromLLM(), resolveItemMeasurementDraft() (+19 more)
+Cohesion: 0.06
+Nodes (88): Category, CustomFieldsMap, fetchCategoryFields(), invalidateInventoryQueries(), Item, LabelPrintMode, Location, PrintLabelResponse (+80 more)
 
 ### Community 25 - "Scanner Drawer & Due Dates"
 Cohesion: 0.15
-Nodes (27): openPDFForPrint(), formatItemLabel(), ScannerDrawerContent(), addCandidatesToTransfer(), applyCandidateItems(), applyCategoryDefaultLocation(), applyInventoryAudit(), applyPurchaseProduct() (+19 more)
+Nodes (26): formatItemLabel(), ScannerDrawerContent(), addCandidatesToTransfer(), applyCandidateItems(), applyCategoryDefaultLocation(), applyInventoryAudit(), applyPurchaseProduct(), associateUnknownBarcode() (+18 more)
 
 ### Community 26 - "Shopping Page & Label Printing"
-Cohesion: 0.09
-Nodes (22): ShoppingCommitResponse, ShoppingListItemView, ShoppingPutAwayDoneResponse, ShoppingPutAwayItem, ShoppingTransferResponse, useReceiptMatchEnabled(), useScannerControl(), ShoppingStreamEvent (+14 more)
+Cohesion: 0.07
+Nodes (28): Architecture tour: scan and purchase, ApiError, ShoppingCommitResponse, ShoppingListItemView, ShoppingPutAwayDoneResponse, ShoppingPutAwayItem, ShoppingTransferResponse, useReceiptMatchEnabled() (+20 more)
 
 ### Community 27 - "upc_test.go"
-Cohesion: 0.08
-Nodes (26): roundTripFunc, countingTransport, roundTripFunc, countingTransport, NormalizeLanguageCode(), TestNormalizeLanguageCode(), checkRedirect(), isTrustedOpenFactsHost() (+18 more)
+Cohesion: 0.09
+Nodes (25): roundTripFunc, countingTransport, roundTripFunc, countingTransport, checkRedirect(), isTrustedOpenFactsHost(), NewClient(), sourceFromHost() (+17 more)
 
 ### Community 28 - "Stores & Event Brokers"
 Cohesion: 0.17
 Nodes (11): NewDiskStore(), NewID(), TestDiskStoreContract(), TestDiskStoreMissingBlob(), TestDiskStoreShardedLayoutAndSweep(), TestInvalidIDsRejected(), testStoreContract(), ValidateID() (+3 more)
 
 ### Community 29 - "Currency & Price History"
-Cohesion: 0.18
-Nodes (25): fetchProductPriceHistory(), PriceHistory, PriceHistoryComparisonBasis, PriceHistoryEntry, PriceHistorySummaryItem, ProductPriceHistoryResponse, buildStoreColorMap(), formatChartTickValue() (+17 more)
+Cohesion: 0.21
+Nodes (22): fetchProductPriceHistory(), PriceHistory, PriceHistoryComparisonBasis, PriceHistoryEntry, buildStoreColorMap(), formatChartTickValue(), formatCompactMeasurement(), formatShortDate() (+14 more)
 
 ### Community 30 - "Shopping List Tests"
-Cohesion: 0.18
-Nodes (22): shoppingListTestEnv, TestBulkUpdateItems(), TestCountMeasurementProductVariantPurchaseAndCart(), TestCreateVariantWithBarcodesAtomic(), TestPurchaseAndCreateItemsSetAsDefaultLocation(), TestShoppingListQuantityClearedOnPurchaseWorkflows(), decodeShoppingListItem(), findShoppingItem() (+14 more)
+Cohesion: 0.16
+Nodes (24): shoppingListTestEnv, TestBulkUpdateItems(), TestCountMeasurementProductVariantPurchaseAndCart(), TestCreateVariantWithBarcodesAtomic(), TestPurchaseAndCreateItemsSetAsDefaultLocation(), TestShoppingListQuantityClearedOnPurchaseWorkflows(), bodyHas(), decodeShoppingListItem() (+16 more)
 
 ### Community 31 - "Update Checker"
-Cohesion: 0.22
-Nodes (11): NewChecker(), normalizeVersion(), ReadCachedStatus(), saveCachedStatus(), TestCheckerHeadersCacheAndUpgradeClear(), TestCheckerSkipsDevPrereleaseAndRespectsOptOut(), TestCheckerTimeoutAndShutdownCancellation(), TestCheckerVersionAwareStartupAndScheduling() (+3 more)
+Cohesion: 0.23
+Nodes (10): NewChecker(), normalizeVersion(), saveCachedStatus(), TestCheckerHeadersCacheAndUpgradeClear(), TestCheckerSkipsDevPrereleaseAndRespectsOptOut(), TestCheckerTimeoutAndShutdownCancellation(), TestCheckerVersionAwareStartupAndScheduling(), CachedStatus (+2 more)
 
 ### Community 32 - "Settings Panels & Help"
-Cohesion: 0.23
-Nodes (15): react-i18next, AppSettings, AI_PRESETS, AiClassificationPanelProps, AiPreset, LlmFeatureProbe, LlmTestResponse, ApiTokensPanelProps (+7 more)
+Cohesion: 0.19
+Nodes (22): lucide-react, react-i18next, AppSettings, HelpContext, HelpContextValue, useHelp(), AI_PRESETS, AiClassificationPanelProps (+14 more)
 
 ### Community 33 - "Label Rendering"
-Cohesion: 0.16
-Nodes (19): closeBlockFaces(), closeRowLayouts(), computeRowBands(), drawCellBlocks(), drawIcon(), drawQRCode(), fontPoints(), layoutBlocks() (+11 more)
+Cohesion: 0.24
+Nodes (13): closeBlockFaces(), closeRowLayouts(), computeRowBands(), fontPoints(), layoutBlocks(), measureString(), renderTextGrid(), truncateToWidth() (+5 more)
 
 ### Community 34 - "Update Metrics Worker"
-Cohesion: 0.13
-Nodes (23): ALLOWED_INSTALL_METHODS, BreakdownRow, CheckinHeaders, constantTimeEqual(), Env, fetch(), handleLatest(), handlePublishRelease() (+15 more)
+Cohesion: 0.12
+Nodes (25): ALLOWED_INSTALL_METHODS, BreakdownRow, CheckinHeaders, constantTimeEqual(), Env, fetch(), handleLatest(), handlePublishRelease() (+17 more)
 
 ### Community 35 - "Docs Check & Generation"
 Cohesion: 0.11
-Nodes (21): checkDocs(), CheckOptions, checkReadmeFile(), CheckResult, stripCode(), USER_GUIDE_WORD_LIMIT, USER_GUIDE_WORD_WARNING, ParsedDoc (+13 more)
+Nodes (22): checkDocs(), checkDocsWithReport(), CheckOptions, checkReadmeFile(), CheckResult, stripCode(), USER_GUIDE_WORD_LIMIT, USER_GUIDE_WORD_WARNING (+14 more)
 
 ### Community 36 - "Products Page & Scroll Restore"
-Cohesion: 0.13
-Nodes (15): ConsumeAllItemsResponse, OpenItemResponse, ShoppingListDeleteResponse, ProductsBulkConfirm, ReclassifyPreviewAction, ReclassifyRow, SORT_OPTIONS, clearListSelection() (+7 more)
+Cohesion: 0.24
+Nodes (7): clearListSelection(), clearSavedScrollPositions(), consumeMainScrollPosition(), resetLastInventoryUrl(), restoreMainScrollPosition(), savedListSelections, savedScrollPositions
 
 ### Community 37 - "Web API Types"
-Cohesion: 0.08
-Nodes (24): APIToken, Barcode, ConsumedReason, ConsumeItemResponse, CustomFieldImageUploadResponse, CustomFieldValue, LabelTemplateQR, PriceHistoryRange (+16 more)
+Cohesion: 0.07
+Nodes (30): APIToken, AvailablePrinter, Barcode, ConsumedReason, ConsumeItemResponse, CustomFieldImageUploadResponse, DepletionForecast, LabelTemplateQR (+22 more)
 
 ### Community 38 - "net/http.Handler"
-Cohesion: 0.10
-Nodes (42): apiRoundTripFunc, receiptTestFile, ResolveResponse, setupCatalogTestServer(), TestBulkReclassifySuggestAndApply(), TestCatalogAwareUPCClassifyAndAuthStatusLLMEnabled(), TestDuplicateProductNameGuard(), TestIndependentClassificationAndReceiptScanningConfiguration() (+34 more)
+Cohesion: 0.09
+Nodes (50): apiRoundTripFunc, receiptTestFile, ResolveResponse, setupCatalogTestServer(), TestBulkReclassifySuggestAndApply(), TestCatalogAwareUPCClassifyAndAuthStatusLLMEnabled(), TestDuplicateProductNameGuard(), TestIndependentClassificationAndReceiptScanningConfiguration() (+42 more)
 
-### Community 39 - "ParseHAConfig"
+### Community 39 - "net/netip.Prefix"
 Cohesion: 0.29
-Nodes (7): HAConfig, ParseAuthMode(), ParseHAAppSlug(), ParseHAConfig(), ParseTrustedProxies(), TestParseHAConfig(), TestSubpathHomeAssistantForwardedHeaderTrust()
+Nodes (8): parseCIDRList(), ParseOptionalTrustedProxies(), TestParseOptionalTrustedProxies(), addrInPrefixes(), clientIP(), isPrivateOrLocal(), stripPort(), TestClientIPProxyTrustModes()
 
 ### Community 40 - "main"
-Cohesion: 0.12
-Nodes (28): CheckpointAndClose(), New(), OpenDB(), decode(), doJSON(), setupAdmin(), TestEmbeddedInstanceIgnoresDefaultLanguageEnvWhenIsolated(), TestEmbeddedIsolationAndPolicies() (+20 more)
+Cohesion: 0.17
+Nodes (23): CheckpointAndClose(), convertScheduleSnapshot(), New(), OpenDB(), decode(), doJSON(), setupAdmin(), TestEmbeddedInstanceIgnoresDefaultLanguageEnvWhenIsolated() (+15 more)
 
 ### Community 41 - "itemized_patch"
 Cohesion: 0.10
 Nodes (23): Accept, Authorization, Content-Type, headers, method, timeout, url, content_type (+15 more)
 
-### Community 42 - ".Render"
-Cohesion: 0.19
-Nodes (16): NewService(), assertDisjointRects(), runTCPDriverTest(), TestDriversZPLIPPPDFBrotherQLTSPLAndBrowser(), TestIPPDriverTransientRetryAndMalformedResponse(), TestParseMediaReady(), TestPDFEncoding(), TestPrintBatchSingleMediaReadyAndPacing() (+8 more)
+### Community 42 - "TestRenderLabelRotation"
+Cohesion: 0.24
+Nodes (9): crc16XMODEM(), EncodeZPL(), encodeZPLZ64(), EncodeMultiPagePDF(), assertDisjointRects(), TestEncodeZPLZ64RoundTrip(), TestPDFEncoding(), TestRenderBitmapResponsiveLayoutAndPNG() (+1 more)
 
 ### Community 43 - "ref_vitest"
-Cohesion: 0.13
-Nodes (13): @tanstack/react-query, @testing-library/react, AuthStatus, testUser, ContextualHelpDrawer(), HelpContext, HelpContextValue, HelpProvider() (+5 more)
+Cohesion: 0.18
+Nodes (8): @tanstack/react-query, @testing-library/react, App(), testUser, HelpProvider(), baseProps(), MOCK_PRODUCT_DETAIL, MOCK_SEARCH_PRODUCTS
 
 ### Community 44 - ".BeginAuth"
-Cohesion: 0.09
-Nodes (21): mockOIDCProvider, OIDCConfig, OIDCManager, OIDCResult, pendingOIDCState, TestSubpathOIDCCallbackTargetJoinsBase(), TestOIDCManagerRoutesRequestsThroughInjectedHTTPClient(), TestSanitizeNextPath() (+13 more)
+Cohesion: 0.12
+Nodes (16): mockOIDCProvider, OIDCConfig, OIDCManager, OIDCResult, pendingOIDCState, TestOIDCManagerRoutesRequestsThroughInjectedHTTPClient(), extractGroupsClaim(), NewOIDCManager() (+8 more)
 
-### Community 45 - "BarcodeScanner.tsx"
-Cohesion: 0.07
-Nodes (29): ScanOverlayGeometry, BarcodeScanModal(), clearPendingClose(), handleClose(), BarcodeScanModalProps, handleDecode(), BarcodeCameraViewfinderProps, BarcodeScanner (+21 more)
+### Community 45 - "Scanner.test.tsx"
+Cohesion: 0.13
+Nodes (6): MockAudioContext, ModalBarcodeDetector, { prepareZXingModuleMock, readBarcodesMock }, PurchaseBarcodeDetector, SpatialBarcodeDetector, SCAN_MODE_STORAGE_KEY
 
 ### Community 46 - "@tanstack/react-query"
-Cohesion: 0.15
-Nodes (14): react-router-dom, App(), AppRoutes(), AppRoutesProps, LazyHelpPage, queryClient, AuthPage(), renderPage() (+6 more)
+Cohesion: 0.17
+Nodes (14): react-router-dom, AppRoutes(), AppRoutesProps, LazyHelpPage, queryClient, BrandLogo(), BrandLogoProps, AuthPage() (+6 more)
 
 ### Community 47 - "a11y.ts"
 Cohesion: 0.16
 Nodes (17): playwright, playwright@^1.65.1, assertAxeClean(), assertNoHorizontalOverflow(), findFreePort(), main(), MIME, startStaticServer() (+9 more)
 
 ### Community 48 - "pairingStore"
-Cohesion: 0.22
-Nodes (9): pairingMetadata, pairingPollResult, pairingSession, pairingStore, formatPairingCode(), newPairingStore(), normalizePairingCode(), randomPairingCode() (+1 more)
+Cohesion: 0.18
+Nodes (10): pairingMetadata, pairingPollResult, pairingSession, pairingStore, formatPairingCode(), newPairingStore(), normalizePairingCode(), randomPairingCode() (+2 more)
 
 ### Community 49 - "HelpPage.tsx"
-Cohesion: 0.12
-Nodes (21): appBasePath, normalizeBase(), readMetaBasePath(), splitSuffix(), BaseModule, loadBasePath(), withBaseInHTML(), withoutBase() (+13 more)
-
-### Community 50 - "mcp_test.go"
-Cohesion: 0.05
-Nodes (109): mcpError(), normalizeConsumeReason(), overlayPatch(), patchIDArg(), patchInt64(), registerTools(), authCtx(), mustCreateVariantTool() (+101 more)
-
-### Community 51 - "useHelp"
 Cohesion: 0.13
-Nodes (11): useHelp(), AiClassificationPanel(), applyPreset(), clearTestFeedback(), handleSave(), ApiTokensPanel(), handleRevokeToken(), UsersSsoPanel() (+3 more)
+Nodes (20): splitSuffix(), withBaseInHTML(), withoutBase(), ContextualHelpDrawer(), handleContentClick(), ContextualHelpDrawerProps, HelpBundle, SectionNavGroup (+12 more)
+
+### Community 50 - "setupTestServer"
+Cohesion: 0.09
+Nodes (44): TestInvokeThroughRoutes(), overlayPatch(), patchIDArg(), patchInt64(), authCtx(), mustCreateVariantTool(), setupTestServer(), TestConsumeItemAlreadyConsumed() (+36 more)
+
+### Community 51 - "AiClassificationPanel"
+Cohesion: 0.67
+Nodes (3): AiClassificationPanel(), applyPreset(), clearTestFeedback()
 
 ### Community 52 - "RenderedLabel"
-Cohesion: 0.23
-Nodes (7): EncodeBrotherQL(), EncodeTSPL(), EncodeZPL(), makeAttrCollection(), EncodeMultiPagePDF(), PrinterConfig, RenderedLabel
+Cohesion: 0.18
+Nodes (9): EncodeBrotherQL(), EncodeTSPL(), runTCPDriverTest(), TestDriversZPLIPPPDFBrotherQLTSPLAndBrowser(), TestRawTCPDriverNormalizesEndpointOnDial(), capturePrintDriver, Driver, PrinterConfig (+1 more)
 
 ### Community 53 - "compilerOptions"
 Cohesion: 0.10
 Nodes (19): compilerOptions, types, extends, include, compilerOptions, allowImportingTsExtensions, isolatedModules, jsx (+11 more)
 
-### Community 54 - "api/shopping.go"
-Cohesion: 0.24
-Nodes (11): putAwayPlacementResult, ShoppingCartItem, ShoppingCategoryGroup, ShoppingCounts, ShoppingDismissedItem, ShoppingListItemView, ShoppingPutAwayItem, ShoppingState (+3 more)
+### Community 54 - "newTestStore"
+Cohesion: 0.14
+Nodes (18): newClientAuthenticationStrategy(), NewService(), newReplayFixture(), newTestClient(), newTestRequest(), newTestStore(), TestAuthorizationCodeReplayAndRevocation(), TestCleanupExpiredOAuthRows() (+10 more)
 
-### Community 55 - "llm/receipt.go"
-Cohesion: 0.33
-Nodes (7): absInt64(), extractCostcoRebateSKU(), foldCostcoSKURebates(), grossLineTotalCents(), lineContainsSKU(), rebateMagnitude(), ReceiptLineMatch
+### Community 55 - ".ParseReceipt"
+Cohesion: 0.11
+Nodes (25): NormalizeLanguageCode(), TestNormalizeLanguageCode(), buildNamingConventionRules(), buildPrompt(), buildPromptWithContext(), extractJSONObject(), isValidMeasurementTuple(), languageDisplayName() (+17 more)
 
 ### Community 56 - "with"
 Cohesion: 0.10
 Nodes (20): with, cache, cache-dependency-path, cache-from, cache-to, context, flavor, go-version-file (+12 more)
 
-### Community 57 - "database/sql.DB"
-Cohesion: 0.18
-Nodes (11): Manager, applyPragmas(), RebuildFTS(), TestManagerLazyResetAndConcurrency(), TestSeedPopulatesExpectedStatesAndFTS(), TestSeedPriceHistoryAndVariants(), NewManagerWithClock(), EnsureInstanceID() (+3 more)
+### Community 57 - "time.Duration"
+Cohesion: 0.10
+Nodes (15): main(), Manager, RebuildFTS(), alignNextReset(), retryDelay(), ParseByteSize(), TestParseByteSize(), LocalTimezoneName() (+7 more)
 
 ### Community 58 - "ThemeContext.tsx"
 Cohesion: 0.13
 Nodes (22): ThemePreference, applyResolvedTheme(), DARK_THEME_COLOR, getSystemDark(), LIGHT_THEME_COLOR, normalizeThemePreference(), readStoredPreference(), ResolvedTheme (+14 more)
 
-### Community 59 - ".ClassifyWithContext"
-Cohesion: 0.21
-Nodes (13): buildNamingConventionRules(), buildPrompt(), buildPromptWithContext(), extractJSONObject(), isValidMeasurementTuple(), languageDisplayName(), parseClassificationJSON(), parseFlexibleInt64() (+5 more)
+### Community 59 - "setupBulkProductsTest"
+Cohesion: 0.47
+Nodes (10): createBulkTestProduct(), createTestCategory(), createTestLocation(), getTestProduct(), setupBulkProductsTest(), TestBulkProductsAtomicPartialUpdateAndDedupe(), TestBulkProductsDisableDueDateNonDestructive(), TestBulkProductsRecategorizeSkipsRequiredCustomFieldsAndPreservesValues() (+2 more)
 
 ### Community 60 - ".ParseReceipt"
-Cohesion: 0.15
-Nodes (25): NewClassifier(), parseFlexibleFloat(), strconvQuote(), TestClassifierBlocksCrossHostRedirects(), TestClassifierFlexibleJSONParsing(), TestClassifierGeminiUsesHeaderAuth(), TestClassifierTransientRetriesOn429And503(), TestClassifierUnconfiguredAndOpenAICompat() (+17 more)
+Cohesion: 0.24
+Nodes (21): NewClassifier(), extractReclassifyPromptItems(), mockOpenAIReclassifyResp(), strconvQuote(), TestBuildPromptsRespectLanguageAndAutoMode(), TestClassifierBlocksCrossHostRedirects(), TestClassifierCatalogContextAndMatchedProductValidation(), TestClassifierFlexibleJSONParsing() (+13 more)
 
-### Community 61 - "QrActionPage.tsx"
-Cohesion: 0.18
-Nodes (18): addDaysISO(), dueBadge(), formatItemLabel(), QrActionPage(), handleConfirmTransfer(), handleConsume(), handleMarkSpoiled(), handleOpen() (+10 more)
+### Community 61 - "QrActionPage.test.tsx"
+Cohesion: 0.27
+Nodes (6): QrActionPage(), LocationEcho(), mergedProduct, renderQrRoute(), sampleLocation, sampleProduct
 
 ### Community 62 - "Architecture overview"
-Cohesion: 0.13
-Nodes (18): Architecture overview, internal/api HTTP API package, internal/auth Auth package, internal/basepath Base path package, internal/db Database package, internal/demo Demo package, internal/docsverify Docs drift test package, internal/media Media blob storage package (+10 more)
+Cohesion: 0.12
+Nodes (19): Architecture overview, internal/api HTTP API package, internal/auth Auth package, internal/basepath Base path package, internal/db Database package, internal/demo Demo package, internal/docsverify Docs drift test package, internal/media Media blob storage package (+11 more)
 
 ### Community 63 - "updates/package.json"
 Cohesion: 0.13
 Nodes (19): @cloudflare/workers-types, wrangler, devDependencies, @cloudflare/workers-types@^5.20261217.1, typescript@^5.7.3, vite@^8.4.5, vitest@^5.1.2, wrangler@^4.177.0 (+11 more)
 
 ### Community 64 - "Message"
-Cohesion: 0.19
-Nodes (7): stubPushChannel, Channel, Dispatcher, Message, mockChannel, Target, WebPushChannel
+Cohesion: 0.13
+Nodes (14): stubPushChannel, NewWebPushChannel(), openNotifyUnitDB(), TestUpsertWebPushTargetRejectsUnsafeEndpoints(), TestValidateWebPushEndpoint(), TestWebPushChannelRejectsPreexistingUnsafeDBRowOnSend(), TestWebPushChannelRejectsRedirects(), ValidateWebPushEndpoint() (+6 more)
 
 ### Community 65 - "mcp-tools.md"
 Cohesion: 0.08
@@ -489,141 +498,133 @@ Nodes (22): 1. Create a Personal API Token, 2. Configure your AI assistant, 3. S
 Cohesion: 0.12
 Nodes (17): needs, permissions, runs-on, runs-on, jobs, build-and-push, docs, release (+9 more)
 
-### Community 67 - "shared.go"
-Cohesion: 0.15
-Nodes (13): apiError, CreateItemsInput, ExistingProductRef, ListItemsParams, ListProductsParams, PurchaseItemParams, RemoveFromShoppingListResult, SummaryCounts (+5 more)
+### Community 67 - "Item"
+Cohesion: 0.20
+Nodes (6): ConsumeAllItemsResult, ConsumeItemResult, ConsumeNextItemResult, GetLocationResult, GetProductResult, ListProductsResult
 
-### Community 68 - "RenderLabel"
-Cohesion: 0.30
-Nodes (10): TestDefaultTemplatesAndValidation(), RenderLabel(), resolveFieldValue(), DefaultTemplate(), DefaultTemplateStruct(), ParseAndValidateTemplate(), splitPosition(), QRConfig (+2 more)
+### Community 68 - "MediaSpec"
+Cohesion: 0.47
+Nodes (4): DefaultDPI(), TestValidateMediaSpecRotation(), ValidateMediaSpec(), MediaSpec
 
 ### Community 69 - "lib.ts"
 Cohesion: 0.12
 Nodes (16): Audience, countWords(), DocFrontMatter, DocHeading, DocImage, DocLink, ENTRY_POINTS, EntryPointId (+8 more)
 
 ### Community 70 - "LabelPrintingPanel.tsx"
-Cohesion: 0.08
-Nodes (27): AnchorPosition, LabelTemplate, LabelTemplateField, LabelTemplateSpec, PrinterDriver, PrinterMediaType, PrintersResponse, TextAlign (+19 more)
+Cohesion: 0.11
+Nodes (19): AnchorPosition, LabelTemplate, LabelTemplateField, LabelTemplateSpec, PrinterDriver, PrinterMediaType, PrinterRotation, PrintersResponse (+11 more)
 
 ### Community 71 - "Layout.tsx"
-Cohesion: 0.12
-Nodes (23): UpdateAvailable, BrandLogo(), BrandLogoProps, formatDemoCountdown(), Layout(), handleDismissUpdate(), LayoutProps, MobileDockContextValue (+15 more)
+Cohesion: 0.13
+Nodes (23): UpdateAvailable, buildHierarchyTree(), build(), flattenHierarchyTree(), walk(), formatDemoCountdown(), Layout(), handleDismissUpdate() (+15 more)
 
 ### Community 72 - "UPC lookup and AI classification"
-Cohesion: 0.15
-Nodes (16): internal/llm LLM client package, internal/printer Printer package, internal/upc UPC lookup package, Label printing and visual label designer, Product Label Mode, Printed QR labels (/go/ URLs), Visual Label Designer, Optional AI product classification (+8 more)
+Cohesion: 0.28
+Nodes (9): internal/llm LLM client package, internal/upc UPC lookup package, Optional AI product classification, UPC lookup and AI classification, Open Facts barcode lookup, Barcode scanning and workflows, QR Quick Action, Five scanning workflows (+1 more)
 
 ### Community 73 - "NumberInput.tsx"
-Cohesion: 0.24
-Nodes (19): clampNumber(), evaluateMathExpression(), parseExpr(), parsePrimary(), parseTerm(), parseUnary(), skipWs(), formatResolvedNumber() (+11 more)
+Cohesion: 0.19
+Nodes (26): clampNumber(), evaluateMathExpression(), parseExpr(), parsePrimary(), parseTerm(), parseUnary(), skipWs(), formatResolvedNumber() (+18 more)
 
 ### Community 74 - "react"
-Cohesion: 0.18
-Nodes (11): react, react-dom, ConfirmModal(), ConfirmModalProps, clearStoredLayoutIfMatches(), StoreLayoutsPage(), handleConfirmDelete(), refreshStoreQueries() (+3 more)
+Cohesion: 0.23
+Nodes (10): react, ConfirmModal(), ConfirmModalProps, clearStoredLayoutIfMatches(), StoreLayoutsPage(), handleConfirmDelete(), refreshStoreQueries(), mockCategories (+2 more)
 
 ### Community 75 - "ProductDetailPage"
-Cohesion: 0.14
-Nodes (25): SensitiveValueDisplay(), ProductDetailPage(), buildItemActionGroups(), dismissStatusToast(), dismissUndoToast(), executeBulkDelete(), executeSingleDelete(), getDraft() (+17 more)
+Cohesion: 0.13
+Nodes (26): openPDFForPrint(), ProductDetailPage(), buildItemActionGroups(), dismissStatusToast(), dismissUndoToast(), executeBulkDelete(), executeDeleteProduct(), executeSingleDelete() (+18 more)
 
 ### Community 76 - "itemized README"
-Cohesion: 0.16
-Nodes (26): Admin and Member roles, Household accounts and OIDC SSO, AUTH_MODE=home_assistant managed accounts, Daily digest Web Push (VAPID), Push notifications, Settings overview, Troubleshooting, Demo mode (+18 more)
+Cohesion: 0.11
+Nodes (35): internal/printer Printer package, Admin and Member roles, Household accounts and OIDC SSO, AUTH_MODE=home_assistant managed accounts, Label printing and visual label designer, Product Label Mode, Printed QR labels (/go/ URLs), Visual Label Designer (+27 more)
 
 ### Community 77 - "search.go"
-Cohesion: 0.22
-Nodes (16): SearchMatch, BarcodeCandidates(), extractWords(), IsBarcodeQuery(), keywordMatchesText(), MatchProductChildSearch(), MatchProductSearch(), NormalizeSearchQuery() (+8 more)
+Cohesion: 0.24
+Nodes (14): SearchMatch, matchChildSearchNames(), extractWords(), keywordMatchesText(), MatchProductChildSearch(), MatchProductSearch(), NormalizeSearchQuery(), SearchKeywords() (+6 more)
 
-### Community 78 - "CustomFieldImageInputs.test.tsx"
-Cohesion: 0.15
-Nodes (12): imageField, ImageHarness(), makePreview(), handleFiles(), canvasToBlob(), downscaleImage(), ImageSource, loadImageSource() (+4 more)
+### Community 78 - "CustomFieldsInputs.tsx"
+Cohesion: 0.08
+Nodes (32): CategoryCustomField, customFieldImageUrl(), CustomFieldValue, uploadCustomFieldImage(), CustomFieldImageValue(), CustomFieldImageValueProps, ImageLightbox(), ImageLightboxProps (+24 more)
 
 ### Community 79 - ".MediaReady"
-Cohesion: 0.11
-Nodes (10): cancelOnFirstPrintDriver, failingNthDriver, fakeAutoDetectDriver, fakeDriver, safePrinterDialContext(), NormalizeIPPEndpoint(), TestNormalizeIPPEndpointAndSSRFHardening(), ValidatePrinterIP() (+2 more)
+Cohesion: 0.10
+Nodes (8): cancelOnFirstPrintDriver, countingPrintDriver, failingNthDriver, fakeAutoDetectDriver, fakeDriver, withProbeTimeout(), recordingDriver, BrowserPDFDriver
 
-### Community 80 - "store_price.go"
-Cohesion: 0.28
-Nodes (13): PriceHistory, PriceHistoryEntry, PriceHistoryStoreSummary, PriceHistorySummaryItem, PriceHistoryTrend, ProductPriceHistoryResponse, ShoppingCheaperStore, shoppingPriceAccumulator (+5 more)
-
-### Community 81 - "basepath_test.go"
-Cohesion: 0.20
-Nodes (14): consistentRawPath(), Middleware(), MiddlewareWithTrust(), Normalize(), reconcileRawPath(), stripBase(), TestMiddlewareEmptyStrippedPathBecomesRoot(), TestMiddlewarePrecedence() (+6 more)
+### Community 80 - "newOAuthAPITestServer"
+Cohesion: 0.15
+Nodes (32): uploadImageMultipart(), oauthJSONRequest(), TestOAuthClientManagement(), TestOAuthClientManagementDisabled(), TestOAuthClientNameValidation(), TestOAuthClientRedirectURIsNormalized(), TestOAuthTokenRejectsWrongOrMissingClientSecret(), TestOAuthAccessTokenExpiryAndAudience() (+24 more)
 
 ### Community 82 - "itemized Changelog"
 Cohesion: 0.07
 Nodes (39): Category-scoped custom fields (1.16.0), itemized Changelog, Consume All bulk action (1.11.1), Consumed dispositions and history (1.9.0), Home Assistant auth mode (1.6.1), Home Assistant pairing and SSE event stream (1.6.2), Image custom fields (1.17.0), Variable item measurements (1.17.0) (+31 more)
 
-### Community 83 - "MeasurementFields.tsx"
-Cohesion: 0.16
-Nodes (19): formatMeasurement(), HasMeasurement, MEASUREMENT_UNITS, MeasurementFieldsProps, MeasurementPayloadOptions, MeasurementType, Harness(), noMeasurement (+11 more)
+### Community 83 - "i18n/index.ts"
+Cohesion: 0.21
+Nodes (11): StoreSelect(), StoreSelectProps, applyLanguage(), loadedLocales, loadLanguageBundle(), localeLoaders, decimalSeparatorCache, formatDecimalNumber() (+3 more)
 
-### Community 84 - "ItemEditModal.tsx"
-Cohesion: 0.18
-Nodes (16): EditFieldKey, FieldConsensus, getConsensus(), ItemEditModal(), measurementFromItem(), PurchaseItemForm(), baseProps(), StoreSelect() (+8 more)
+### Community 84 - "currency.ts"
+Cohesion: 0.24
+Nodes (13): PurchaseItemForm(), currencyDisplayNamesCache, CurrencyOption, DEFAULT_CURRENCY_CODE, formatCurrencyOptionLabel(), getCurrencyMinorUnits(), MINOR_UNITS_MAP, minorUnitsToInputString() (+5 more)
 
 ### Community 85 - "Architecture overview"
-Cohesion: 0.15
-Nodes (16): PWA web push daily digest (0.15.0), Local development setup, internal/api package, internal/auth package, internal/db package, internal/demo package, internal/docsverify package, internal/domain package (+8 more)
-
-### Community 86 - "CustomFieldsInputs.tsx"
-Cohesion: 0.26
-Nodes (17): CategoryCustomField, CustomFieldsMap, ShoppingPriceHint, StoreLayout, Variant, ALLOWED_IMAGE_TYPES, CustomFieldDraftMap, CustomFieldImageInputProps (+9 more)
+Cohesion: 0.17
+Nodes (14): Local development setup, internal/api package, internal/auth package, internal/db package, internal/demo package, internal/docsverify package, internal/domain package, internal/llm package (+6 more)
 
 ### Community 87 - "TaxonomyPages.tsx"
-Cohesion: 0.24
-Nodes (13): RFC-3339, useAuditIntervalDays(), auditFreshnessLabel(), daysSinceAudit(), isAuditOverdue(), LocationDetailPage(), handleConfirmDelete(), refreshLocations() (+5 more)
+Cohesion: 0.23
+Nodes (14): RFC-3339, useAuditIntervalDays(), auditFreshnessLabel(), daysSinceAudit(), isAuditOverdue(), LocationDetailPage(), handleConfirmDelete(), refreshLocations() (+6 more)
 
 ### Community 88 - "tag"
 Cohesion: 0.15
 Nodes (13): tag, on, pull_request, push, workflow_dispatch, branches, branches, tags (+5 more)
 
 ### Community 89 - "build.ts"
-Cohesion: 0.28
-Nodes (18): buildAllDocs(), BuildResult, buildSearchScript(), buildSidebarHtml(), buildStylesheet(), buildTocHtml(), detectDocsVersion(), generateHelpFilesContent() (+10 more)
+Cohesion: 0.29
+Nodes (17): buildAllDocs(), BuildResult, buildSearchScript(), buildSidebarHtml(), buildStylesheet(), buildTocHtml(), detectDocsVersion(), generateHelpFilesContent() (+9 more)
 
 ### Community 90 - "StoreLayoutEditorModal.tsx"
-Cohesion: 0.12
-Nodes (16): StoreLayoutCategoryRule, EditableRow, StoreLayoutEditorModal(), handleDelete(), moveRow(), StoreLayoutEditorModalProps, arrayMove(), DragSession (+8 more)
+Cohesion: 0.13
+Nodes (15): StoreLayoutCategoryRule, EditableRow, StoreLayoutEditorModal(), handleDelete(), moveRow(), arrayMove(), DragSession, findNearestScrollParent() (+7 more)
 
 ### Community 91 - "NotificationsCard.tsx"
-Cohesion: 0.18
-Nodes (13): NotificationConfig, NotificationDeliveryResult, NotificationPreferences, NotificationTarget, arrayBufferToBase64Url(), detectPushEnvironment(), NotificationsCard(), handleEnrollDevice() (+5 more)
+Cohesion: 0.09
+Nodes (20): NotificationConfig, NotificationDeliveryResult, NotificationPreferences, NotificationTarget, ALL_WEEKDAYS, arrayBufferToBase64Url(), detectPushEnvironment(), DISPLAY_WEEKDAYS (+12 more)
 
 ### Community 92 - "ReceiptMatchModal.tsx"
-Cohesion: 0.14
-Nodes (19): applyReceipt(), ShoppingCartItem, ShoppingState, cartItemMeasurement(), compactMeasurementPayload(), draftForLine(), measurementDraftForLine(), measurementNumericValue() (+11 more)
+Cohesion: 0.09
+Nodes (28): applyReceipt(), matchReceipt(), ReceiptMatchResult, MEASUREMENT_UNITS, cartItemMeasurement(), compactMeasurementPayload(), draftForLine(), makePreview() (+20 more)
 
 ### Community 93 - "Inventory and expiration tracking"
-Cohesion: 0.16
-Nodes (16): internal/domain Domain logic package, Category custom fields, Inventory and expiration tracking, Due-date rules (rolling average, open/freeze/thaw), Price history and unit pricing, Variable measurement per item, Locations and categories, Location audit freshness (+8 more)
+Cohesion: 0.21
+Nodes (13): internal/domain Domain logic package, Category custom fields, Inventory and expiration tracking, Due-date rules (rolling average, open/freeze/thaw), Price history and unit pricing, Variable measurement per item, Search and keyboard shortcuts, FTS5 trigram typo-tolerant search (+5 more)
 
 ### Community 94 - "time.Duration"
-Cohesion: 0.19
-Nodes (5): newHTTPClient(), retryDelay(), isRetryableIPPStatus(), IPPDriver, pacedDriver
+Cohesion: 0.23
+Nodes (6): isRetryableIPPStatus(), makeAttrCollection(), NormalizeIPPEndpoint(), TestIPPDriverTransientRetryAndMalformedResponse(), TestNormalizeIPPEndpointAndSSRFHardening(), IPPDriver
 
 ### Community 95 - "doReq"
 Cohesion: 0.06
-Nodes (58): variantTestEnv, doReq(), createTestCategoryForCatDefaults(), createTestLocationForCatDefaults(), TestCategoryDefaultLocationCRUDAndInheritance(), TestCategoryDefaultLocationProductCreationFallback(), TestDisableDueDateProductCRUDAndSuppression(), TestDisableDueDateShoppingAndLabels() (+50 more)
+Nodes (62): variantTestEnv, doReq(), createTestCategoryForCatDefaults(), createTestLocationForCatDefaults(), TestCategoryDefaultLocationCRUDAndInheritance(), TestCategoryDefaultLocationProductCreationFallback(), TestDisableDueDateProductCRUDAndSuppression(), TestDisableDueDateShoppingAndLabels() (+54 more)
 
-### Community 96 - "QuickSearch.tsx"
-Cohesion: 0.11
-Nodes (21): Product, ScanResolution, ShoppingListItem, formatMatchedItemNames(), formatMatchedNames(), qrLabelKeyForKind(), QuickSearchContent(), QuickSearchContentProps (+13 more)
+### Community 96 - "ProductsPage.tsx"
+Cohesion: 0.07
+Nodes (36): ConsumeAllItemsResponse, OpenItemResponse, ProductLocationCount, ScanResolution, ShoppingListDeleteResponse, HierarchyPath(), HierarchyPathProps, splitHierarchyPath() (+28 more)
 
 ### Community 97 - "withBase"
-Cohesion: 0.17
-Nodes (13): ApiError, customFieldImageUrl(), matchReceipt(), uploadCustomFieldImage(), withBase(), CustomFieldImageValue(), CustomFieldImageValueProps, ImageLightbox() (+5 more)
+Cohesion: 0.21
+Nodes (8): appBasePath, normalizeBase(), readMetaBasePath(), BaseModule, loadBasePath(), withBase(), ShoppingStreamEvent, useShoppingStream()
 
-### Community 98 - "ProductDetailPage.tsx"
-Cohesion: 0.10
-Nodes (20): fetchCategoryFields(), PrintLabelResponse, ProductDetailResponse, CustomFieldInputs(), customFieldsToDraft(), formatCustomFieldValue(), Harness(), numberField (+12 more)
+### Community 98 - "ItemEditModal.tsx"
+Cohesion: 0.20
+Nodes (12): BulkFieldRow(), BulkFieldRowProps, customFieldsToDraft(), MeasurementFields(), Harness(), EditFieldKey, FieldConsensus, getConsensus() (+4 more)
 
 ### Community 99 - "compilerOptions"
 Cohesion: 0.17
 Nodes (11): compilerOptions, isolatedModules, lib, module, moduleResolution, noEmit, skipLibCheck, strict (+3 more)
 
 ### Community 100 - ".handleUpdatePrinter"
-Cohesion: 0.43
-Nodes (4): IsIPPDriver(), IsRawTCPDriver(), IsValidDriver(), NormalizeRawTCPEndpoint()
+Cohesion: 0.14
+Nodes (8): IsIPPDriver(), IsRawTCPDriver(), IsValidDriver(), NormalizeRawTCPEndpoint(), ParseMediaReady(), LabelPayload, PrintJob, Service
 
 ### Community 101 - "input"
 Cohesion: 0.20
@@ -642,8 +643,8 @@ Cohesion: 0.20
 Nodes (11): default, description, name, selector, input, base_url, notify_action, description (+3 more)
 
 ### Community 105 - ".reclassifyBatch"
-Cohesion: 0.29
-Nodes (10): buildReclassifyPrompt(), isTimeoutError(), SanitizeProbeError(), extractReclassifyPromptItems(), mockOpenAIReclassifyResp(), TestBuildPromptsRespectLanguageAndAutoMode(), TestReclassifyNamesSubBatchingAndTimeoutRecovery(), ProductCandidate (+2 more)
+Cohesion: 0.44
+Nodes (6): buildReclassifyPrompt(), isTimeoutError(), SanitizeProbeError(), ProductCandidate, ReclassifyInput, ReclassifySuggestion
 
 ### Community 106 - "docker-publish.yml"
 Cohesion: 0.20
@@ -669,25 +670,29 @@ Nodes (10): domain, person, zone, description, name, selector, entity, descripti
 Cohesion: 0.20
 Nodes (9): background_color, description, display, icons, name, scope, short_name, start_url (+1 more)
 
+### Community 112 - "net/url.Values"
+Cohesion: 0.14
+Nodes (8): countingClientAuthenticationStrategy, GrantMCP(), TestCleanupExpiredRetainsAuthorizeCodeReplayEvidence(), TestCleanupExpiredRetainsRotatedRefreshTokenReplayEvidence(), cloneValues(), tokenRequest(), clientAuthenticationStrategy, replayFixture
+
 ### Community 114 - "pwa-basepath.test.ts"
-Cohesion: 0.24
-Nodes (6): ClickListener, NodeFs, NodePath, PushListener, readWebFile(), WorkerHarness
+Cohesion: 0.20
+Nodes (5): ClickListener, NodeFs, NodePath, PushListener, WorkerHarness
 
 ### Community 115 - "release-prepare skill"
 Cohesion: 0.14
 Nodes (7): security-reviewer subagent, Changelog fragment rules, itemized-ha-app release cascade, Home Assistant App contract, Conditional Home Assistant App smoke test, release-prepare skill, changelog.d fragments
 
 ### Community 116 - "LanguageContext.tsx"
-Cohesion: 0.25
-Nodes (16): LanguageContext, LanguageContextValue, LanguageProvider(), LanguageProviderProps, readStoredLanguage(), Probe(), useLanguage(), writeStoredLanguage() (+8 more)
+Cohesion: 0.23
+Nodes (17): LanguageContext, LanguageContextValue, LanguageProvider(), LanguageProviderProps, readStoredLanguage(), Probe(), useLanguage(), writeStoredLanguage() (+9 more)
 
 ### Community 117 - "ShoppingPage.test.tsx"
-Cohesion: 0.17
-Nodes (4): ScannerControlContext, mockCategories, mockLayouts, mockLocations
+Cohesion: 0.22
+Nodes (4): FakeEventSource, mockCategories, mockLayouts, mockLocations
 
 ### Community 118 - "openTestDB"
-Cohesion: 0.24
-Nodes (17): NewStore(), openTestDB(), seedDigestInventory(), TestGetBaseURLIsolationForEmbeddedStores(), TestGetBaseURLPrefersEnvForVAPIDSubscriber(), TestNotificationScheduleSnapshot(), TestPreferencesDefaultsUpdateAndValidation(), TestResolveLocationPrecedence() (+9 more)
+Cohesion: 0.25
+Nodes (25): NewStore(), boolPtr(), emptyIntsPtr(), intsPtr(), openTestDB(), seedDigestInventory(), strPtr(), TestGetBaseURLIsolationForEmbeddedStores() (+17 more)
 
 ### Community 119 - "Home Assistant integration"
 Cohesion: 0.50
@@ -698,8 +703,8 @@ Cohesion: 0.53
 Nodes (6): mappingValue(), parseYAML(), scalarValues(), TestBlueprintStructure(), TestRestCommandPackage(), walk()
 
 ### Community 121 - "HierarchySelect.tsx"
-Cohesion: 0.18
-Nodes (14): buildHierarchyTree(), build(), collectDescendantIds(), flattenHierarchyTree(), walk(), HierarchyItem, HierarchySelectProps, SAMPLE_LOCATIONS (+6 more)
+Cohesion: 0.19
+Nodes (13): collectDescendantIds(), HierarchyItem, HierarchySelectProps, SAMPLE_LOCATIONS, TreeNode, CategoryModal(), submit(), LocationModal() (+5 more)
 
 ### Community 122 - "max_items"
 Cohesion: 0.22
@@ -730,32 +735,32 @@ Cohesion: 0.23
 Nodes (15): assertImageGone(), assertImagePresent(), createTestCategoryAndLocation(), createTestImageField(), setupImageTestServer(), TestCustomFieldImageDemoMode(), TestCustomFieldImageOrphanGC(), TestCustomFieldImageReferencesSharingAndCleanup() (+7 more)
 
 ### Community 129 - "apiFetch"
-Cohesion: 0.17
-Nodes (14): apiFetch(), bulkConsumeItems(), consumeAllProductItems(), consumeItem(), consumeNextProductItem(), openNextProductItem(), handleLogout(), associateUnknownBarcode() (+6 more)
+Cohesion: 0.11
+Nodes (21): apiFetch(), bulkConsumeItems(), consumeAllProductItems(), consumeItem(), consumeNextProductItem(), openNextProductItem(), handleLogout(), handleSave() (+13 more)
 
 ### Community 130 - "i18n/check.ts"
-Cohesion: 0.23
-Nodes (10): __dirname, extractPlaceholders(), FlatMap, flatten(), loadLocale(), LOCALES_DIR, main(), PLURAL_SUFFIXES (+2 more)
+Cohesion: 0.22
+Nodes (11): __dirname, extractPlaceholders(), FlatMap, flatten(), loadLocale(), LOCALES_DIR, main(), parseTargetLocales() (+3 more)
 
-### Community 131 - "dependencies"
-Cohesion: 0.18
-Nodes (11): i18next, zxing-wasm, dependencies, i18next@^27.2.16, lucide-react@^0.475.0, react@^19.0.0, react-dom@^19.0.0, react-i18next@^18.0.4 (+3 more)
+### Community 131 - "toolDeps"
+Cohesion: 0.19
+Nodes (11): TestAddToShoppingListTool(), TestDemoModeMutatingToolsRejected(), TestDemoModeVariantBarcodeToolsRejected(), TestRemoveFromShoppingListTool(), addToShoppingListInput, createBarcodeInput, deleteBarcodeInput, deleteVariantInput (+3 more)
 
-### Community 132 - "GeneralSettingsPanel.tsx"
-Cohesion: 0.21
-Nodes (10): triggerUpdateCheck(), GeneralSettingsPanel(), handleCheckNow(), handleSave(), handleToggleUpdateCheck(), isNewerStableVersion(), TIMEZONE_OPTIONS, SUPPORTED_LANGUAGES (+2 more)
+### Community 132 - "GeneralSettingsPanel"
+Cohesion: 0.50
+Nodes (4): triggerUpdateCheck(), GeneralSettingsPanel(), handleCheckNow(), isNewerStableVersion()
 
-### Community 133 - "setupCustomFieldsTestServer"
-Cohesion: 0.25
-Nodes (10): doJSONReqWithCookie(), jsonContainsString(), setupCustomFieldsTestServer(), TestCategoryCustomFieldDefinitionsAndInheritance(), TestCategoryCustomFieldsRequiredEnforcement(), TestPATDeniedCategoryCustomFieldMutations(), TestPurchaseAndCartNewProductAndVariantCustomFields(), TestReorderCategoryFields() (+2 more)
+### Community 133 - "newHATestServer"
+Cohesion: 0.11
+Nodes (28): containsSubstr(), doJSONReqWithCookie(), jsonContainsString(), setupCustomFieldsTestServer(), TestCategoryCustomFieldDefinitionsAndInheritance(), TestCategoryCustomFieldsRequiredEnforcement(), TestPATDeniedCategoryCustomFieldMutations(), TestPATDeniedCategoryCustomFieldMutationsHomeAssistantMode() (+20 more)
 
 ### Community 134 - "ModalSheet"
-Cohesion: 0.27
-Nodes (6): ModalBackdrop(), ModalBackdropProps, ModalSheet(), ModalSheetProps, LocationModal(), submit()
+Cohesion: 0.21
+Nodes (9): BarcodeScanModal(), clearPendingClose(), handleClose(), BarcodeScanModalProps, ScanSource, ModalBackdrop(), ModalBackdropProps, ModalSheet() (+1 more)
 
-### Community 136 - "lucide-react"
-Cohesion: 0.29
-Nodes (8): lucide-react, SectionNavGroup, SectionNavItem, SectionNavLayout(), SectionNavLayoutProps, ADMIN_ITEMS, PERSONAL_ITEMS, SettingsTabId
+### Community 136 - "SettingsPage.tsx"
+Cohesion: 0.17
+Nodes (12): AuthStatus, User, SectionNavItem, AccountPreferencesPanelProps, SsoLinkCard(), SsoLinkCardProps, AuthPageProps, PairPageProps (+4 more)
 
 ### Community 137 - "env"
 Cohesion: 0.33
@@ -769,25 +774,21 @@ Nodes (6): notify_time, default, description, name, selector, time
 Cohesion: 0.33
 Nodes (6): variables, base_url, max_items, notify_action, person, zone
 
-### Community 140 - "semver.go"
-Cohesion: 0.53
-Nodes (5): IsNewerStable(), IsStableVersion(), ParseSemVer(), TestSemVerComparison(), SemVer
+### Community 140 - "ProductBulkEditModal.tsx"
+Cohesion: 0.13
+Nodes (17): BulkProductFieldKey, DuePolicy, DuePolicySelectValue, FieldConsensus, getConsensus(), LabelModeSelectValue, parseIntegerString(), PartialStockSelectValue (+9 more)
 
-### Community 141 - "ReceiptMatchModal.test.tsx"
-Cohesion: 0.20
-Nodes (7): ReceiptMatchResult, applyReceiptMock, CART_ITEMS, EMPTY_SHOPPING, MATCH_RESULT, matchReceiptMock, STORES
+### Community 141 - ".insertRequest"
+Cohesion: 0.23
+Nodes (6): issuerMatches(), marshalRequest(), nullableString(), parseTime(), subjectUserID(), requestRow
 
 ### Community 142 - "fonts.go"
 Cohesion: 0.36
 Nodes (3): Bold(), load(), Regular()
 
 ### Community 143 - "ProductsPage.test.tsx"
-Cohesion: 0.20
-Nodes (8): MOCK_PRODUCTS, renderProductsPage(), renderProductsPageWithLayout(), RICH_MOCK_PRODUCTS, SHOPPING_LIST_CATEGORIES, SHOPPING_LIST_ITEMS, SHOPPING_LIST_LOCATIONS, ShoppingListFetchOptions
-
-### Community 144 - "pwa.test.ts"
-Cohesion: 0.47
-Nodes (3): NodeFs, NodePath, readWebFile()
+Cohesion: 0.15
+Nodes (9): createShoppingListFetch(), MOCK_PRODUCTS, renderProductsPage(), renderProductsPageWithLayout(), RICH_MOCK_PRODUCTS, SHOPPING_LIST_CATEGORIES, SHOPPING_LIST_ITEMS, SHOPPING_LIST_LOCATIONS (+1 more)
 
 ### Community 145 - "choose"
 Cohesion: 0.40
@@ -801,29 +802,25 @@ Nodes (5): snooze_days, default, description, name, selector
 Cohesion: 0.40
 Nodes (5): trigger, at, event_type, id, platform
 
-### Community 148 - "Location"
-Cohesion: 0.39
-Nodes (8): Category, Location, ScannerDrawerContentProps, ScannerDrawerProps, CartReviewModalProps, PurchaseDestination, CategoryModalProps, LocationModalProps
+### Community 149 - "github.com/modelcontextprotocol/go-sdk/mcp.CallToolResult"
+Cohesion: 0.16
+Nodes (11): TestDemoModeReadOnlyToolsWork(), TestListCategoriesTool(), TestListItemsTool(), TestListLocationsTool(), TestListProductsTool(), TestListShoppingListTool(), TestSearchProductsTool(), listItemsInput (+3 more)
 
-### Community 149 - "measurementToPayload"
-Cohesion: 0.50
-Nodes (9): serializeCustomFieldsDraft(), validateRequiredCustomFieldsDraft(), measurementToPayload(), measurementToVariantWorkflowPayload(), handleSubmit(), handleSubmit(), handleSubmit(), handleSubmit() (+1 more)
-
-### Community 151 - "TestLoadDigestSnapshotNamedItems"
-Cohesion: 0.32
-Nodes (8): strPtr(), TestLoadDigestSnapshotNamedItems(), FormatExpirationMessage(), formatNamePreview(), FormatShoppingListMessage(), sortByDueDate(), DigestProduct, DigestSnapshot
+### Community 151 - "FormatExpirationMessage"
+Cohesion: 0.47
+Nodes (6): FormatExpirationMessage(), formatNamePreview(), FormatShoppingListMessage(), sortByDueDate(), DigestProduct, DigestSnapshot
 
 ### Community 154 - "AccountPreferencesPanel.tsx"
-Cohesion: 0.14
-Nodes (16): User, AccountPreferencesPanel(), handleSelectLanguage(), handleSelectScannerCamera(), saveAccount(), AccountPreferencesPanelProps, THEME_OPTIONS, getLanguageNativeName() (+8 more)
+Cohesion: 0.18
+Nodes (12): AccountPreferencesPanel(), handleSelectLanguage(), handleSelectScannerCamera(), saveAccount(), THEME_OPTIONS, getLanguageNativeName(), SUPPORTED_LANGUAGES, isMobileDevice() (+4 more)
 
-### Community 156 - "integrationItem"
-Cohesion: 0.67
-Nodes (3): integrationItem, listItemsResponse, itemIDs()
+### Community 156 - "LabelPrintingPanel"
+Cohesion: 0.14
+Nodes (13): defaultAlignForCell(), defaultDPIForDriver(), driverKind(), driverSupportsMediaType(), LabelPrintingPanel(), handleAddToSelectedCell(), handleDefaultLabelModeChange(), handleHouseholdDefaultPrinterChange() (+5 more)
 
 ### Community 157 - "SettingsPage.test.tsx"
-Cohesion: 0.29
-Nodes (6): PrinterRecord, LANGUAGE_STORAGE_KEY, ADMIN_USER, LocationProbe(), MEMBER_USER, renderSettings()
+Cohesion: 0.14
+Nodes (10): PrinterRecord, LANGUAGE_STORAGE_KEY, OAuthClientsPanel(), renderPanel(), UsersSsoPanel(), SettingsPage(), ADMIN_USER, LocationProbe() (+2 more)
 
 ### Community 158 - "Variants and barcodes"
 Cohesion: 1.00
@@ -833,45 +830,85 @@ Nodes (3): Variants and barcodes, Merge duplicate products, Product variants and
 Cohesion: 0.80
 Nodes (3): ShoppingBroker, ShoppingEvent, serveSSEStream()
 
-### Community 161 - "MediaSpec"
-Cohesion: 0.60
-Nodes (3): DefaultDPI(), ValidateMediaSpec(), MediaSpec
+### Community 161 - "RenderLabel"
+Cohesion: 0.15
+Nodes (19): TestDefaultTemplatesAndValidation(), TestRenderItemNameLayoutAndEmptySkip(), drawCellBlocks(), drawIcon(), drawQRCode(), partitionQRAndText(), qrFraction(), RenderLabel() (+11 more)
 
 ### Community 167 - "HierarchySelect"
 Cohesion: 0.70
 Nodes (5): HierarchySelect(), closeMenu(), handleCreateInline(), handleItemClick(), selectAndClose()
 
 ### Community 169 - "Translation Glossary"
+Cohesion: 0.29
+Nodes (6): Core Terminology — East Asian (`ja`, `zh-CN`, `zh-TW`, `ko`), Core Terminology — Romance & Nordics (`it`, `pt-BR`, `sv`, `nb`, `da`, `fi`), Core Terminology — Slavic & Turkish (`pl`, `cs`, `tr`), Core Terminology — Western Europe (`de`, `fr`, `es`, `nl`), Style Rules, Translation Glossary
+
+### Community 170 - "database/sql.DB"
+Cohesion: 0.23
+Nodes (10): newOAuthRevocationFixture(), oauthGrantCount(), seedOAuthGrant(), TestOAuthTokensRevokedOnPasswordChangeAndReset(), NewStore(), EnsureInstanceID(), getSetting(), newUUIDv4() (+2 more)
+
+### Community 171 - ".consumeNextItem"
+Cohesion: 0.16
+Nodes (11): normalizeConsumeReason(), TestConsumeAllItemsNoStock(), TestConsumeAllItemsTool(), TestConsumeNextItemProductNotFound(), TestConsumeNextItemTool(), TestCreateProductDuplicateName(), TestCreateProductTool(), TestDemoModeProductToolsRejected() (+3 more)
+
+### Community 172 - "openConcurrentTestServer"
+Cohesion: 0.38
+Nodes (11): concResult, concurrentTestEnv, openConcurrentTestServer(), runConcurrently(), TestBulkConsumeCountsOnlyAffectedRows(), TestConcurrentConsumeAndOpenSameItem(), TestConcurrentConsumeNextSingleItem(), TestConcurrentConsumeNextTwoItems() (+3 more)
+
+### Community 177 - "registerTools"
+Cohesion: 0.21
+Nodes (9): registerTools(), TestCreateLocationTool(), TestDeleteLocationTool(), TestGetLocationNotFound(), TestGetLocationTool(), TestLocationToolsDemoMode(), createLocationInput, deleteLocationInput (+1 more)
+
+### Community 178 - ".updateProduct"
+Cohesion: 0.17
+Nodes (10): TestDeleteProductNotFound(), TestDeleteProductTool(), TestGetProductNotFound(), TestGetProductTool(), TestUpdateProductDuplicateName(), TestUpdateProductNotFound(), TestUpdateProductNullClearsField(), TestUpdateProductPartialPreservesFields() (+2 more)
+
+### Community 179 - "net/http.Client"
+Cohesion: 0.21
+Nodes (7): originPort(), newHTTPClient(), cloneDefaultTransport(), newWebPushHTTPClient(), newWebPushHTTPClientWithProxy(), TestWebPushHTTPClientProxyRouting(), webPushRoundTripper
+
+### Community 180 - ".transferItem"
+Cohesion: 0.20
+Nodes (9): mcpError(), TestDeleteItemTool(), TestDeleteItemToolNotFound(), TestDemoModeItemToolsRejected(), TestOpenItemTool(), TestTransferItemTool(), TestTransferItemToolUnknownLocation(), itemIDInput (+1 more)
+
+### Community 181 - ".createCategory"
+Cohesion: 0.20
+Nodes (9): TestCategoryToolsDemoMode(), TestCreateCategoryTool(), TestCreateCategoryToolBlankName(), TestDeleteCategoryTool(), TestGetCategoryNotFound(), TestGetCategoryTool(), createCategoryInput, deleteCategoryInput (+1 more)
+
+### Community 183 - "mcp-oauth.md"
+Cohesion: 0.22
+Nodes (8): claude.ai, Claude Code, Connect your client, Create a client, Enable OAuth, Home Assistant, Revocation and security, Subpath reverse proxies
+
+### Community 184 - "RawTCPDriver"
+Cohesion: 0.25
+Nodes (6): safeWebPushDialContext(), TestSafeWebPushDialContextBlocksNonPublicIPs(), ValidatePublicIP(), safePrinterDialContext(), ValidatePrinterIP(), RawTCPDriver
+
+### Community 186 - "FORK.md — intentional differences from upstream"
+Cohesion: 0.29
+Nodes (6): FORK.md — intentional differences from upstream, Fork-only files (new; no upstream counterpart, so no merge conflicts), Other intentional diffs vs upstream, Sync notes (2026-12-28, upstream 1.25.0), Syncing with upstream, Upstream-owned files with intentional modifications
+
+### Community 188 - "configure/sso-account-linking.md"
 Cohesion: 0.50
-Nodes (3): Core Terminology, Style Rules, Translation Glossary
-
-### Community 170 - "TestEncodeZPLZ64RoundTrip"
-Cohesion: 1.00
-Nodes (3): crc16XMODEM(), encodeZPLZ64(), TestEncodeZPLZ64RoundTrip()
-
-### Community 176 - "custom_fields.go"
-Cohesion: 0.12
-Nodes (10): deriveCustomFieldKey(), isLifecycleOnlyItemPatch(), isValidCustomFieldScope(), isValidCustomFieldType(), TestLocalTimezoneNameFromMissingOrInvalid(), TestLocalTimezoneNameFromRelativeSymlink(), TestLocalTimezoneNameFromSymlink(), LocalTimezoneName() (+2 more)
+Nodes (3): Automatic linking by email, Linking by hand, When you cannot sign in
 
 ## Knowledge Gaps
 - **39 isolated node(s):** `itemized`, `RFC-3339`, `itemized-ha-app release cascade`, `Home Assistant App contract`, `internal/api HTTP API package` (+34 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 716 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **19 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 810 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **29 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Architecture tour: scan and purchase` connect `itemized Changelog` to `.publishInventoryChanged`, `BarcodeScanner.tsx`, `Architecture overview`, `Layout.tsx`, `Architecture overview`?**
-  _High betweenness centrality (0.454) - this node is a cross-community bridge._
-- **Are the 130 inferred relationships involving `doReq()` (e.g. with `.addStock()` and `.createLocation()`) actually correct?**
-  _`doReq()` has 130 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `Architecture tour: scan and purchase` connect `Shopping Page & Label Printing` to `Server`, `Architecture overview`, `Layout.tsx`, `itemized Changelog`, `Architecture overview`?**
+  _High betweenness centrality (0.401) - this node is a cross-community bridge._
+- **Are the 161 inferred relationships involving `doReq()` (e.g. with `.createItems()` and `.createProduct()`) actually correct?**
+  _`doReq()` has 161 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `itemized`, `RFC-3339`, `itemized-ha-app release cascade` to the rest of the system?**
   _39 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `HTTP Handlers & Responses` be split into smaller, more focused modules?**
-  _Cohesion score 0.10240706452072354 - nodes in this community are weakly interconnected._
-- **Why does `BarcodeScanner` connect `BarcodeScanner.tsx` to `barcodeOverlay.ts`, `ScannerDrawer.tsx`, `Scanner Drawer & Due Dates`, `Shopping Page & Label Printing`, `itemized Changelog`, `ProductDetailPage.tsx`?**
-  _High betweenness centrality (0.241) - this node is a cross-community bridge._
-- **Should `go_pkg_context` be split into smaller, more focused modules?**
-  _Cohesion score 0.12121212121212122 - nodes in this community are weakly interconnected._
-- **Why does `Server` connect `Server` to `HTTP Handlers & Responses`, `Classifier`, `go_pkg_context`, `Users & Auth Service`, `.publishInventoryChanged`, `App Entrypoint & API Docs Tests`, `context.Context`, `Server Construction & Demo Mode`, `.handleCheckShoppingListProduct`, `NowUTC`, `Store`, `.loadShoppingState`, `testing.T`, `upc_test.go`, `Stores & Event Brokers`, `Shopping List Tests`, `Update Checker`, `net/http.Handler`, `ParseHAConfig`, `main`, `.Render`, `.BeginAuth`, `pairingStore`, `mcp_test.go`, `database/sql.DB`, `Message`, `doReq`, `.handleUpdatePrinter`, `setupImageTestServer`, `setupCustomFieldsTestServer`, `ShoppingBroker`?**
-  _High betweenness centrality (0.196) - this node is a cross-community bridge._
+  _Cohesion score 0.07913669064748201 - nodes in this community are weakly interconnected._
+- **Why does `BarcodeScanner` connect `Shopping Page & Label Printing` to `BarcodeScanner.tsx`, `ScannerDrawer.tsx`, `Scanner Drawer & Due Dates`, `Scanner.test.tsx`, `ModalSheet`?**
+  _High betweenness centrality (0.226) - this node is a cross-community bridge._
+- **Should `Users & Auth Service` be split into smaller, more focused modules?**
+  _Cohesion score 0.09943502824858758 - nodes in this community are weakly interconnected._
+- **Why does `Server` connect `Server` to `HTTP Handlers & Responses`, `Classifier`, `Users & Auth Service`, `.publishInventoryChanged`, `mcp_test.go`, `context.Context`, `Server Construction & Demo Mode`, `.buildSettingsUpdatePlan`, `Store`, `.populateProductStats`, `time.Time`, `testing.T`, `upc_test.go`, `Stores & Event Brokers`, `Shopping List Tests`, `Update Checker`, `net/http.Handler`, `net/netip.Prefix`, `main`, `.BeginAuth`, `pairingStore`, `setupTestServer`, `newTestStore`, `time.Duration`, `setupBulkProductsTest`, `Message`, `Item`, `newOAuthAPITestServer`, `.computeProductPriceHistory`, `doReq`, `.handleUpdatePrinter`, `setupImageTestServer`, `toolDeps`, `newHATestServer`, `ShoppingBroker`, `database/sql.DB`, `openConcurrentTestServer`, `registerTools`?**
+  _High betweenness centrality (0.197) - this node is a cross-community bridge._

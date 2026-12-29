@@ -163,16 +163,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/pairing", s.handleStartPairing)
 	mux.HandleFunc("POST /api/auth/pairing/poll", s.handlePollPairing)
 
-	// OAuth 2.1 authorization server for MCP clients
-	mux.HandleFunc("GET /.well-known/", s.handleOAuthWellKnown)
-	mux.HandleFunc("GET /oauth/authorize", s.handleOAuthAuthorize)
-	mux.HandleFunc("POST /oauth/token", s.handleOAuthToken)
-	mux.HandleFunc("POST /oauth/revoke", s.handleOAuthRevoke)
-	mux.HandleFunc("GET /oauth/consent", s.handleOAuthConsentPage)
-	mux.HandleFunc("POST /oauth/approve", s.handleOAuthApprove)
-	mux.HandleFunc("POST /oauth/deny", s.handleOAuthDeny)
-	mux.HandleFunc("POST /oauth/consent", s.handleOAuthConsentDecision)
-
 	// Protected API routes
 	authed := http.NewServeMux()
 	authed.HandleFunc("GET /api/auth/me", s.handleAuthMe)
@@ -335,13 +325,9 @@ func (s *Server) Handler() http.Handler {
 	authed.HandleFunc("GET /api/labels/batch/pdf", s.handleRenderBatchLabelPDF)
 	authed.HandleFunc("GET /api/labels/{entityType}/{id}/pdf", s.handleRenderLabelPDF)
 
+	s.registerMCPRoutes(mux, authed)
 	s.authedAPI = authed
 	mux.Handle("/api/", s.requireAuthMiddleware(authed))
-
-	// MCP server endpoint (streamable HTTP), behind the same auth middleware.
-	if s.MCPHandler != nil {
-		mux.Handle("/mcp", s.requireAuthMiddleware(s.MCPHandler))
-	}
 
 	// SPA static file fallback
 	if s.StaticFS != nil {
@@ -433,7 +419,7 @@ func (s *Server) requireAuthMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(auth.WithAuth(r.Context(), u, nil)))
 			return
 		}
-		auth.RequireAuth(s.Auth, next).ServeHTTP(w, r)
+		s.requireLocalAuth(next).ServeHTTP(w, r)
 	})
 }
 
@@ -474,7 +460,7 @@ func (s *Server) spaHandler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", spaContentSecurityPolicy)
 		if oauthConsentShell(r) {
-			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+			w.Header().Set("Content-Security-Policy", consentCSP)
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Vary", "X-Ingress-Path")
@@ -937,6 +923,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 			"default_language":         s.resolveDefaultLanguage(r.Context()).Language,
 			"audit_interval_days":      s.auditIntervalDays(r.Context()),
 			"pairing_enabled":          false,
+			"mcp_oauth_enabled":        false,
 			"demo_mode":                true,
 			"media_uploads_enabled":    false,
 			"media_max_file_size":      s.mediaMaxFileSize(),
@@ -969,7 +956,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		oidcCfg := s.oidcConfig(r.Context(), r)
 		oidcEnabled = oidcCfg.Enabled()
-		oidcForce = oidcCfg.ForceActive()
+		oidcForce = s.oidcForceActive(oidcCfg)
 	}
 	resp := map[string]any{
 		"initialized":              count > 0,
@@ -985,6 +972,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		"default_language":         s.resolveDefaultLanguage(r.Context()).Language,
 		"audit_interval_days":      s.auditIntervalDays(r.Context()),
 		"pairing_enabled":          true,
+		"mcp_oauth_enabled":        s.oauthEnabledStatus(r),
 		"demo_mode":                false,
 		"media_uploads_enabled":    s.MediaStore != nil,
 		"media_max_file_size":      s.mediaMaxFileSize(),
@@ -1048,7 +1036,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "disabled in demo mode")
 		return
 	}
-	if s.oidcConfig(r.Context(), r).ForceActive() {
+	if s.oidcForceActive(s.oidcConfig(r.Context(), r)) {
 		writeError(w, http.StatusForbidden, "local password login is disabled; sign in with OIDC")
 		return
 	}
@@ -1160,8 +1148,13 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "oidc authentication failed")
 		return
 	}
+	if res.LinkUserID != 0 {
+		s.completeOIDCLink(w, r, res)
+		return
+	}
 	opts := auth.OIDCUserOptions{
 		AutoProvision: cfg.AutoProvision,
+		EmailVerified: res.EmailVerified,
 	}
 	if cfg.AdminGroupEnabled() {
 		opts.SyncRole = true
@@ -1173,7 +1166,12 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	userRes, err := s.Auth.FindOrLinkOIDCUserWithOptions(r.Context(), res.Issuer, res.Subject, res.Email, opts)
 	if err != nil {
-		writeError(w, http.StatusForbidden, "no matching household account")
+		log.Printf("oidc: resolve account: %v", err)
+		msg := "no matching household account"
+		if errors.Is(err, auth.ErrEmailNotVerified) || errors.Is(err, auth.ErrLinkRefused) {
+			msg = "this account is not linked to single sign-on: sign in with your password and link it under Settings"
+		}
+		writeError(w, http.StatusForbidden, msg)
 		return
 	}
 	user := userRes.User

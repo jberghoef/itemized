@@ -27,6 +27,7 @@ func setupTestServer(t *testing.T) (*api.Server, *auth.User) {
 	t.Cleanup(func() { _ = conn.Close() })
 
 	srv := api.NewServer(conn, nil)
+	srv.Handler() // builds the route table ServeAuthed serves
 
 	// Create admin user directly via auth service.
 	user, err := srv.Auth.SetupAdmin(context.Background(), "admin@test.local", "password123")
@@ -1037,7 +1038,7 @@ func TestCreateItemsToolProductNotFound(t *testing.T) {
 }
 
 // TestUpdateItemLifecycleOnlySkipsRequiredCustomFields verifies that a
-// lifecycle-only patch (design decision 4) skips required-custom-field
+// lifecycle-only patch skips required-custom-field
 // validation: the handler drops the client-sent "id" key before the check, so
 // an item with an unset required field can still be opened or restored.
 func TestUpdateItemLifecycleOnlySkipsRequiredCustomFields(t *testing.T) {
@@ -1705,7 +1706,7 @@ func TestUpdateCategoryPartialPreservesParent(t *testing.T) {
 		t.Fatalf("seed child category: %v", err)
 	}
 
-	// Change only the name; parent_id must be preserved (design decision 4).
+	// Change only the name; parent_id must be preserved.
 	_, out, err := d.updateCategory(ctx, nil, map[string]any{"id": 2, "name": "Gouda"})
 	if err != nil {
 		t.Fatalf("updateCategory: %v", err)

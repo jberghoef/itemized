@@ -612,7 +612,7 @@ func (d *toolDeps) getSummary(ctx context.Context, req *mcp.CallToolRequest, in 
 
 // --- Tool input types: Products & product-level consume ---
 
-// createProductInput mirrors api.ProductInput fields (design decision 3).
+// createProductInput mirrors api.ProductInput fields.
 type createProductInput struct {
 	Name                        string         `json:"name" jsonschema:"Product name (required)"`
 	CategoryID                  int64          `json:"category_id" jsonschema:"Category ID (required)"`
@@ -840,7 +840,7 @@ func patchIDArg(patch map[string]any, tool string) (int64, error) {
 }
 
 // overlayPatch loads the current record into out and overlays only the sent
-// fields (design decision 4): absent keys keep their loaded values, an
+// fields: absent keys keep their loaded values, an
 // explicit null clears pointer fields. Custom fields (and variant barcodes)
 // are cleared after loading so they are passed only as sent.
 func overlayPatch(tool string, current any, sent map[string]any, out any) error {
@@ -1012,7 +1012,7 @@ func (d *toolDeps) deleteLocation(ctx context.Context, req *mcp.CallToolRequest,
 
 // --- Tool input types: Variants & barcodes ---
 
-// createVariantInput mirrors api.VariantInput fields (design decision 3).
+// createVariantInput mirrors api.VariantInput fields.
 type createVariantInput struct {
 	ProductID    int64              `json:"product_id" jsonschema:"ID of the product to create the variant under"`
 	Name         string             `json:"name" jsonschema:"Variant name"`
@@ -1079,7 +1079,7 @@ func (d *toolDeps) updateVariant(ctx context.Context, req *mcp.CallToolRequest, 
 		return nil, nil, err
 	}
 
-	// Reject a blank name when the "name" key is present (design decision 4).
+	// Reject a blank name when the "name" key is present.
 	if name, present := in["name"]; present {
 		if s, ok := name.(string); ok && strings.TrimSpace(s) == "" {
 			return nil, nil, fmt.Errorf("update_variant: name must not be blank")
@@ -1136,7 +1136,7 @@ func (d *toolDeps) deleteBarcode(ctx context.Context, req *mcp.CallToolRequest, 
 
 // --- Tool input types: Items ---
 
-// createItemsInput mirrors the POST /api/items request body (design decision 3).
+// createItemsInput mirrors the POST /api/items request body.
 type createItemsInput struct {
 	ProductID            int64          `json:"product_id" jsonschema:"ID of the product to create items for (required)"`
 	Quantity             int            `json:"quantity,omitempty" jsonschema:"Number of items to create (default 1, max 500)"`
@@ -1193,7 +1193,7 @@ func (d *toolDeps) createItems(ctx context.Context, req *mcp.CallToolRequest, in
 	return nil, map[string]any{"items": items}, nil
 }
 
-// updateItem implements the partial update of design decision 4: the patch map
+// updateItem implements the partial update: the patch map
 // goes straight to the PATCH route, which removes the "id" key itself and
 // changes only the keys present (an explicit null clears a nullable field).
 func (d *toolDeps) updateItem(ctx context.Context, req *mcp.CallToolRequest, in map[string]any) (*mcp.CallToolResult, any, error) {
