@@ -30,4 +30,4 @@
 - [x] 5.1 Push a backup of the current `main` to `origin`; verify the backup ref resolves to the old `main`
 - [x] 5.2 Confirm with the user, then `git push --force-with-lease` the new `main` to `origin`; only if CI was green for the same tree; verify the run on `main` passes (`gh run list --repo jberghoef/itemized`)
 - [x] 5.3 Push a PR branch at the product commit to `origin`; verify it is exactly one commit ahead of upstream and hand the user a draft PR description, without opening anything upstream
-- [ ] 5.4 Confirm with the user, then release `1.27.1` (`make release-prepare VERSION=1.27.1`, commit, tag, push to `origin`); verify the tag's CI run passes and the GitHub release exists
+- [x] 5.4 Confirm with the user, then release `1.27.1` (`make release-prepare VERSION=1.27.1`, commit, tag, push to `origin`); verify the tag's CI run passes and the GitHub release exists
