@@ -85,9 +85,9 @@ var errVariantNotOwned = errors.New("variant_id does not belong to this product"
 // validateVariantOfProduct reports whether variantID belongs to productID.
 // Fork fix (design decision 4): upstream's item create/update and bulk
 // update_variant accept a variant from another product.
-func (s *Server) validateVariantOfProduct(ctx context.Context, variantID, productID int64) error {
+func (s *Server) validateVariantOfProduct(ctx context.Context, q sqlQuerier, variantID, productID int64) error {
 	var owner int64
-	err := s.DB.QueryRowContext(ctx, `SELECT product_id FROM variants WHERE id = ?`, variantID).Scan(&owner)
+	err := q.QueryRowContext(ctx, `SELECT product_id FROM variants WHERE id = ?`, variantID).Scan(&owner)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && owner != productID) {
 		return errVariantNotOwned
 	}
@@ -612,7 +612,7 @@ func (s *Server) handleCreateItems(w http.ResponseWriter, r *http.Request) {
 	// Fork fixes (design decision 4): reject a variant from another product
 	// and an unparseable due date, like the shared layer did.
 	if req.VariantID != nil {
-		if err := s.validateVariantOfProduct(r.Context(), *req.VariantID, p.ID); err != nil {
+		if err := s.validateVariantOfProduct(r.Context(), s.DB, *req.VariantID, p.ID); err != nil {
 			if errors.Is(err, errVariantNotOwned) {
 				writeError(w, http.StatusUnprocessableEntity, err.Error())
 			} else {
@@ -903,7 +903,7 @@ func (s *Server) buildItemUpdateTx(ctx context.Context, tx *sql.Tx, existing *It
 	// Fork fixes (design decision 4): only values this patch changes are
 	// checked, so an item with older bad data stays editable.
 	if varID != nil && (existing.VariantID == nil || *varID != *existing.VariantID) {
-		if err := s.validateVariantOfProduct(ctx, *varID, existing.ProductID); err != nil {
+		if err := s.validateVariantOfProduct(ctx, tx, *varID, existing.ProductID); err != nil {
 			if errors.Is(err, errVariantNotOwned) {
 				return nil, http.StatusUnprocessableEntity, err.Error()
 			}
@@ -1988,7 +1988,7 @@ func (s *Server) handleBulkItems(w http.ResponseWriter, r *http.Request) {
 			// variant belongs to another product.
 			if req.VariantID != nil {
 				prev, err := s.getItemByIDWith(r.Context(), tx, id)
-				if err != nil || s.validateVariantOfProduct(r.Context(), *req.VariantID, prev.ProductID) != nil {
+				if err != nil || s.validateVariantOfProduct(r.Context(), tx, *req.VariantID, prev.ProductID) != nil {
 					continue
 				}
 			}
