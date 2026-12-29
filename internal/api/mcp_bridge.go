@@ -45,16 +45,15 @@ func ApiErrorInfo(err error) (status int, message string, existing *ExistingProd
 // ServeAuthed serves the protected API route table directly, without the
 // authentication middleware: the request context already carries the
 // authenticated user, set by the middleware in front of the /mcp endpoint.
-// The route table is looked up at call time and built lazily, so it exists
-// even when Handler was never called (tests) and honours the server's
-// current state.
+// The route table is set by Handler; if Handler was never called (tests),
+// ServeAuthed panics since there is no route table to serve.
 func (s *Server) ServeAuthed(w http.ResponseWriter, r *http.Request) {
 	s.authedMu.Lock()
-	if s.authedAPI == nil {
-		s.authedAPI = s.authedRoutes()
-	}
 	h := s.authedAPI
 	s.authedMu.Unlock()
+	if h == nil {
+		panic("ServeAuthed called before Handler()")
+	}
 	h.ServeHTTP(w, r)
 }
 

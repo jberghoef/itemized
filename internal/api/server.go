@@ -43,6 +43,8 @@ const (
 
 	defaultAuditIntervalDays = 90
 	maxAuditIntervalDays     = 3650
+
+	spaContentSecurityPolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
 )
 
 type Server struct {
@@ -74,6 +76,7 @@ type Server struct {
 	DisableNetworkPrinters bool
 	BasePath               string
 	TrustIngressHeader     bool
+	TrustedProxies         []netip.Prefix
 	AuthMode               string
 	HATrustedProxies       []netip.Prefix
 	HAAppSlug              string
@@ -88,8 +91,8 @@ type Server struct {
 	// circular import between api and mcp packages.
 	MCPHandler http.Handler
 
-	// authedAPI is the protected API route table, set by Handler and built
-	// lazily by ServeAuthed for in-process MCP tool calls.
+	// authedAPI is the protected API route table, set by Handler for
+	// in-process MCP tool calls via ServeAuthed.
 	authedAPI http.Handler
 	authedMu  sync.Mutex
 
@@ -160,6 +163,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/pairing", s.handleStartPairing)
 	mux.HandleFunc("POST /api/auth/pairing/poll", s.handlePollPairing)
 
+	// OAuth 2.1 authorization server for MCP clients
 	mux.HandleFunc("GET /.well-known/", s.handleOAuthWellKnown)
 	mux.HandleFunc("GET /oauth/authorize", s.handleOAuthAuthorize)
 	mux.HandleFunc("POST /oauth/token", s.handleOAuthToken)
@@ -170,41 +174,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /oauth/consent", s.handleOAuthConsentDecision)
 
 	// Protected API routes
-	authed := s.authedRoutes()
-	s.authedAPI = authed
-	mux.Handle("/api/", s.requireAuthMiddleware(authed))
-
-	// MCP server endpoint (streamable HTTP), behind the same auth middleware.
-	if s.MCPHandler != nil {
-		mux.Handle("/mcp", s.requireAuthMiddleware(s.MCPHandler))
-	}
-
-	// SPA static file fallback
-	if s.StaticFS != nil {
-		mux.Handle("/", s.spaHandler())
-	}
-
-	var allowIngressPeer func(*http.Request) bool
-	if s.isHomeAssistantMode() {
-		allowIngressPeer = s.peerTrustedByHA
-	}
-
-	if s.DemoMode && s.DemoManager != nil {
-		return basepath.MiddlewareWithTrust(s.demoResetMiddleware(mux), s.BasePath, s.TrustIngressHeader, allowIngressPeer)
-	}
-
-	return basepath.MiddlewareWithTrust(mux, s.BasePath, s.TrustIngressHeader, allowIngressPeer)
-}
-
-// authedRoutes builds the protected API route table. It is a method rather
-// than inline in Handler so the MCP bridge can serve the same table
-// in-process via ServeAuthed, without the authentication middleware.
-func (s *Server) authedRoutes() http.Handler {
 	authed := http.NewServeMux()
 	authed.HandleFunc("GET /api/auth/me", s.handleAuthMe)
 	authed.HandleFunc("PATCH /api/auth/account", s.handleUpdateAccount)
-	authed.HandleFunc("POST /api/auth/oidc/link", s.handleOIDCLink)
-	authed.HandleFunc("GET /api/oauth/consent", s.handleOAuthConsentDetails)
 	authed.HandleFunc("GET /api/auth/tokens", s.handleListAPITokens)
 	authed.HandleFunc("POST /api/auth/tokens", s.handleCreateAPIToken)
 	authed.HandleFunc("DELETE /api/auth/tokens/{id}", s.handleDeleteAPIToken)
@@ -247,13 +219,6 @@ func (s *Server) authedRoutes() http.Handler {
 	authed.Handle("PATCH /api/settings", adminOnly(s.handleUpdateSettings))
 	authed.Handle("POST /api/settings/update-check", adminOnly(s.handleCheckUpdates))
 	authed.Handle("POST /api/settings/llm/test", adminOnly(s.handleTestLLMSettings))
-
-	// OAuth client management (browser sessions only; enforced by the handlers).
-	authed.HandleFunc("GET /api/oauth/clients", s.handleListOAuthClients)
-	authed.HandleFunc("POST /api/oauth/clients", s.handleCreateOAuthClient)
-	authed.HandleFunc("DELETE /api/oauth/clients/{id}", s.handleDeleteOAuthClient)
-	authed.Handle("GET /api/admin/oauth/clients", adminOnly(s.handleAdminListOAuthClients))
-	authed.Handle("DELETE /api/admin/oauth/clients/{id}", adminOnly(s.handleAdminDeleteOAuthClient))
 
 	// Onboarding
 	authed.HandleFunc("POST /api/onboarding/starter-taxonomy", s.handleStarterTaxonomy)
@@ -369,7 +334,47 @@ func (s *Server) authedRoutes() http.Handler {
 	authed.Handle("DELETE /api/label-templates/{entityType}", adminOnly(s.handleResetLabelTemplate))
 	authed.HandleFunc("GET /api/labels/batch/pdf", s.handleRenderBatchLabelPDF)
 	authed.HandleFunc("GET /api/labels/{entityType}/{id}/pdf", s.handleRenderLabelPDF)
-	return authed
+
+	s.authedAPI = authed
+	mux.Handle("/api/", s.requireAuthMiddleware(authed))
+
+	// MCP server endpoint (streamable HTTP), behind the same auth middleware.
+	if s.MCPHandler != nil {
+		mux.Handle("/mcp", s.requireAuthMiddleware(s.MCPHandler))
+	}
+
+	// SPA static file fallback
+	if s.StaticFS != nil {
+		mux.Handle("/", s.spaHandler())
+	}
+
+	var allowIngressPeer func(*http.Request) bool
+	if s.isHomeAssistantMode() {
+		allowIngressPeer = s.peerTrustedByHA
+	}
+
+	var h http.Handler = mux
+	if s.DemoMode && s.DemoManager != nil {
+		h = s.demoResetMiddleware(mux)
+	}
+
+	return securityHeadersMiddleware(basepath.MiddlewareWithTrust(h, s.BasePath, s.TrustIngressHeader, allowIngressPeer))
+}
+
+func securityHeadersMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		if h.Get("X-Content-Type-Options") == "" {
+			h.Set("X-Content-Type-Options", "nosniff")
+		}
+		if h.Get("Referrer-Policy") == "" {
+			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		}
+		if h.Get("X-Frame-Options") == "" {
+			h.Set("X-Frame-Options", "SAMEORIGIN")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) demoResetMiddleware(next http.Handler) http.Handler {
@@ -428,7 +433,7 @@ func (s *Server) requireAuthMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(auth.WithAuth(r.Context(), u, nil)))
 			return
 		}
-		s.requireLocalAuth(next).ServeHTTP(w, r)
+		auth.RequireAuth(s.Auth, next).ServeHTTP(w, r)
 	})
 }
 
@@ -467,11 +472,12 @@ func (s *Server) spaHandler() http.Handler {
 		}
 		shell := s.transformSPAShell(string(indexBytes), basepath.BasePathFromContext(r.Context()))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Vary", "X-Ingress-Path")
+		w.Header().Set("Content-Security-Policy", spaContentSecurityPolicy)
 		if oauthConsentShell(r) {
 			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Vary", "X-Ingress-Path")
 		_, _ = w.Write([]byte(shell))
 	})
 }
@@ -700,8 +706,15 @@ func (s *Server) WarnShadowedBaseURL(ctx context.Context) {
 }
 
 func (s *Server) dueDateAverageCount(ctx context.Context) int {
-	raw := s.getSetting(ctx, "due_date_average_count", "", "3")
-	n, err := strconv.Atoi(raw)
+	return s.dueDateAverageCountWith(ctx, s.DB)
+}
+
+func (s *Server) dueDateAverageCountWith(ctx context.Context, q sqlQuerier) int {
+	var raw string
+	if err := q.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'due_date_average_count'`).Scan(&raw); err != nil {
+		return 3
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || n <= 0 {
 		return 3
 	}
@@ -743,12 +756,8 @@ func (s *Server) oidcConfig(ctx context.Context, r *http.Request) auth.OIDCConfi
 		GroupsClaim:   s.getSetting(ctx, "oidc_groups_claim", "OIDC_GROUPS_CLAIM", ""),
 		AdminGroup:    s.getSetting(ctx, "oidc_admin_group", "OIDC_ADMIN_GROUP", ""),
 		AutoProvision: autoProv,
-		Force: force,
+		Force:         force,
 	}
-}
-
-func (s *Server) oidcForceActive(cfg auth.OIDCConfig) bool {
-	return cfg.ForceActive() && !strings.EqualFold(os.Getenv("OIDC_RECOVERY"), "true")
 }
 
 func (s *Server) llmConfig(ctx context.Context) llm.Config {
@@ -928,7 +937,6 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 			"default_language":         s.resolveDefaultLanguage(r.Context()).Language,
 			"audit_interval_days":      s.auditIntervalDays(r.Context()),
 			"pairing_enabled":          false,
-			"mcp_oauth_enabled":        false,
 			"demo_mode":                true,
 			"media_uploads_enabled":    false,
 			"media_max_file_size":      s.mediaMaxFileSize(),
@@ -961,7 +969,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		oidcCfg := s.oidcConfig(r.Context(), r)
 		oidcEnabled = oidcCfg.Enabled()
-		oidcForce = s.oidcForceActive(oidcCfg)
+		oidcForce = oidcCfg.ForceActive()
 	}
 	resp := map[string]any{
 		"initialized":              count > 0,
@@ -977,7 +985,6 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		"default_language":         s.resolveDefaultLanguage(r.Context()).Language,
 		"audit_interval_days":      s.auditIntervalDays(r.Context()),
 		"pairing_enabled":          true,
-		"mcp_oauth_enabled":        s.oauthEnabledStatus(r),
 		"demo_mode":                false,
 		"media_uploads_enabled":    s.MediaStore != nil,
 		"media_max_file_size":      s.mediaMaxFileSize(),
@@ -1023,7 +1030,7 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	raw, _, err := s.Auth.CreateSession(r.Context(), user.ID, auth.SessionKindCookie, r.UserAgent(), clientIP(r, s.TrustProxy), auth.DefaultSessionTTL)
+	raw, _, err := s.Auth.CreateSession(r.Context(), user.ID, auth.SessionKindCookie, r.UserAgent(), s.clientIP(r), auth.DefaultSessionTTL)
 	if err != nil {
 		writeInternalError(w, "setup create session", err)
 		return
@@ -1041,11 +1048,11 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "disabled in demo mode")
 		return
 	}
-	if s.oidcForceActive(s.oidcConfig(r.Context(), r)) {
+	if s.oidcConfig(r.Context(), r).ForceActive() {
 		writeError(w, http.StatusForbidden, "local password login is disabled; sign in with OIDC")
 		return
 	}
-	ip := clientIP(r, s.TrustProxy)
+	ip := s.clientIP(r)
 	if s.LoginLimiter != nil && !s.LoginLimiter.Allow("ip:"+ip) {
 		writeError(w, http.StatusTooManyRequests, "too many login attempts, please try again later")
 		return
@@ -1153,13 +1160,8 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "oidc authentication failed")
 		return
 	}
-	if res.LinkUserID != 0 {
-		s.completeOIDCLink(w, r, res)
-		return
-	}
 	opts := auth.OIDCUserOptions{
 		AutoProvision: cfg.AutoProvision,
-		EmailVerified: res.EmailVerified,
 	}
 	if cfg.AdminGroupEnabled() {
 		opts.SyncRole = true
@@ -1171,19 +1173,14 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	userRes, err := s.Auth.FindOrLinkOIDCUserWithOptions(r.Context(), res.Issuer, res.Subject, res.Email, opts)
 	if err != nil {
-		log.Printf("oidc: resolve account: %v", err)
-		msg := "no matching household account"
-		if errors.Is(err, auth.ErrEmailNotVerified) || errors.Is(err, auth.ErrLinkRefused) {
-			msg = "this account is not linked to single sign-on: sign in with your password and link it under Settings"
-		}
-		writeError(w, http.StatusForbidden, msg)
+		writeError(w, http.StatusForbidden, "no matching household account")
 		return
 	}
 	user := userRes.User
 	if userRes.RoleDemotionSkipped {
 		log.Printf("oidc: skipped demoting last admin user %s (not in admin group %q)", user.Email, strings.TrimSpace(cfg.AdminGroup))
 	}
-	raw, _, err := s.Auth.CreateSession(r.Context(), user.ID, res.SessionKind, r.UserAgent(), clientIP(r, s.TrustProxy), auth.DefaultSessionTTL)
+	raw, _, err := s.Auth.CreateSession(r.Context(), user.ID, res.SessionKind, r.UserAgent(), s.clientIP(r), auth.DefaultSessionTTL)
 	if err != nil {
 		writeInternalError(w, "oidc create session", err)
 		return
@@ -1193,72 +1190,6 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth.SetSessionCookie(w, r, raw, auth.DefaultSessionTTL, basepath.CookiePath(r.Context()))
-	http.Redirect(w, r, basepath.Join(basepath.BasePathFromContext(r.Context()), auth.SanitizeNextPath(res.Next)), http.StatusFound)
-}
-
-// handleOIDCLink starts linking the signed-in account to an identity. It asks
-// for the password so that a stolen session cannot add a lasting way in.
-func (s *Server) handleOIDCLink(w http.ResponseWriter, r *http.Request) {
-	if s.isHomeAssistantMode() || s.DemoMode {
-		writeError(w, http.StatusForbidden, "single sign-on linking is not available in this mode")
-		return
-	}
-	sess := auth.SessionFromContext(r.Context())
-	if sess == nil || sess.Kind != auth.SessionKindCookie || auth.IsAPITokenAuth(r.Context()) {
-		writeError(w, http.StatusForbidden, "linking requires a browser session")
-		return
-	}
-	cfg := s.oidcConfig(r.Context(), r)
-	if !cfg.Enabled() {
-		writeError(w, http.StatusNotFound, "oidc not configured")
-		return
-	}
-	if s.LoginLimiter != nil && !s.LoginLimiter.Allow("ip:"+clientIP(r, s.TrustProxy)) {
-		writeError(w, http.StatusTooManyRequests, "too many attempts, please try again later")
-		return
-	}
-	var req struct {
-		CurrentPassword string `json:"current_password"`
-	}
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-	u := auth.UserFromContext(r.Context())
-	ok, err := s.Auth.VerifyPassword(r.Context(), u.ID, req.CurrentPassword)
-	if err != nil {
-		writeInternalError(w, "oidc link verify password", err)
-		return
-	}
-	if !ok {
-		writeError(w, http.StatusUnprocessableEntity, "current password is incorrect")
-		return
-	}
-	authURL, err := s.OIDC.BeginLink(r.Context(), cfg, u.ID, "/settings")
-	if err != nil {
-		log.Printf("oidc begin link: %v", err)
-		writeError(w, http.StatusBadGateway, "oidc provider unavailable")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"url": authURL})
-}
-
-// completeOIDCLink finishes handleOIDCLink. The browser must still hold a
-// session of the user who started it, so a forwarded callback URL does nothing.
-func (s *Server) completeOIDCLink(w http.ResponseWriter, r *http.Request, res *auth.OIDCResult) {
-	u, sess, err := s.Auth.ValidateToken(r.Context(), auth.ExtractToken(r))
-	if err != nil || u == nil || sess == nil || sess.Kind != auth.SessionKindCookie || u.ID != res.LinkUserID {
-		writeError(w, http.StatusForbidden, "sign in to the account you are linking and try again")
-		return
-	}
-	err = s.Auth.LinkOIDC(r.Context(), u.ID, res.Issuer, res.Subject)
-	if errors.Is(err, auth.ErrOIDCAlreadyLinked) {
-		writeError(w, http.StatusConflict, "this identity is already linked to another account")
-		return
-	}
-	if err != nil {
-		writeInternalError(w, "oidc link", err)
-		return
-	}
 	http.Redirect(w, r, basepath.Join(basepath.BasePathFromContext(r.Context()), auth.SanitizeNextPath(res.Next)), http.StatusFound)
 }
 
@@ -1478,512 +1409,6 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-// --- Settings Handlers ---
-
-// notifyPrefsChanged invokes the optional embedder callback with a fresh
-// notification schedule snapshot.
-func (s *Server) notifyPrefsChanged(ctx context.Context) {
-	if s.OnNotificationPrefsChanged == nil || s.NotifyStore == nil {
-		return
-	}
-	snap, err := s.NotifyStore.NotificationSchedule(ctx)
-	if err != nil {
-		log.Printf("notifications: build schedule snapshot: %v", err)
-		return
-	}
-	s.OnNotificationPrefsChanged(ctx, snap)
-}
-
-func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	oidcCfg := s.oidcConfig(ctx, r)
-	llmCfg := s.llmConfig(ctx)
-	llmManaged := s.LLMOverride != nil
-	llmProvider := llmCfg.Provider
-	llmModel := llmCfg.Model
-	llmReceiptModel := llmCfg.ReceiptModel
-	llmBaseURL := llmCfg.BaseURL
-	if s.DemoMode || llmManaged {
-		// Never expose internal LLM hostnames or URL-embedded credentials, and
-		// never reveal provider/model metadata for operator-managed configs.
-		llmBaseURL = ""
-	}
-	if llmManaged {
-		llmProvider = ""
-		llmModel = ""
-		llmReceiptModel = ""
-	}
-	resolution := s.resolveBaseURL(ctx, r)
-	_, resolvedTZ := s.NotifyStore.ResolveLocation(ctx)
-	updateRes := s.resolveUpdateCheck(ctx)
-	langRes := s.resolveDefaultLanguage(ctx)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"timezone":                    resolvedTZ,
-		"timezone_configured":         s.getSetting(ctx, "timezone", "", ""),
-		"base_url":                    resolution.URL,
-		"base_url_source":             resolution.Source,
-		"base_url_configured":         resolution.Configured,
-		"due_date_average_count":      s.dueDateAverageCount(ctx),
-		"currency_code":               s.currencyCode(ctx),
-		"default_language":            langRes.Language,
-		"default_language_source":     langRes.Source,
-		"default_language_configured": langRes.Configured,
-		"default_label_print_mode":    s.defaultLabelPrintMode(ctx),
-		"default_printer_id":          s.resolvedHouseholdDefaultPrinterID(ctx),
-		"audit_interval_days":         s.auditIntervalDays(ctx),
-		"app_version":            updateRes.AppVersion,
-		"update_check_enabled":   updateRes.Enabled,
-		"update_check_source":    updateRes.Source,
-		"update_latest_version":  updateRes.LatestVersion,
-		"update_release_url":     updateRes.ReleaseURL,
-		"update_checked_at":      updateRes.CheckedAt,
-		"oidc_issuer":            oidcCfg.Issuer,
-		"oidc_client_id":         oidcCfg.ClientID,
-		"oidc_has_secret":        oidcCfg.ClientSecret != "",
-		"oidc_scopes":            oidcCfg.Scopes,
-		"oidc_groups_claim":      oidcCfg.GroupsClaim,
-		"oidc_admin_group":       oidcCfg.AdminGroup,
-		"oidc_auto_provision":    oidcCfg.AutoProvision,
-		"oidc_force":             oidcCfg.ForceActive(),
-		"llm_managed":            llmManaged,
-		"llm_provider":           llmProvider,
-		"llm_model":              llmModel,
-		"llm_receipt_model":      llmReceiptModel,
-		"llm_base_url":           llmBaseURL,
-		"llm_has_api_key":        llmCfg.APIKey != "",
-	})
-}
-
-func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	var req map[string]any
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	if s.isHomeAssistantMode() {
-		for _, key := range []string{"oidc_issuer", "oidc_client_id", "oidc_client_secret", "oidc_scopes", "oidc_groups_claim", "oidc_admin_group", "oidc_auto_provision", "oidc_force"} {
-			if _, ok := req[key]; ok {
-				writeError(w, http.StatusForbidden, "OIDC is disabled in Home Assistant mode")
-				return
-			}
-		}
-	}
-
-	if s.LLMOverride != nil {
-		for _, key := range []string{"llm_provider", "llm_model", "llm_receipt_model", "llm_api_key", "llm_base_url"} {
-			if _, ok := req[key]; ok {
-				writeError(w, http.StatusForbidden, "LLM configuration is managed by the operator")
-				return
-			}
-		}
-	}
-
-	if rawURL, hasURL := req["base_url"]; hasURL {
-		urlStr, ok := rawURL.(string)
-		if !ok {
-			writeError(w, http.StatusUnprocessableEntity, "invalid base_url")
-			return
-		}
-		normalized := normalizeBaseURL(urlStr)
-		if strings.Contains(normalized, "/api/hassio_ingress/") {
-			writeError(w, http.StatusUnprocessableEntity, "base_url must not contain an /api/hassio_ingress/ path")
-			return
-		}
-		if managed := normalizeBaseURL(s.BaseURLOverride); managed != "" {
-			if normalized != managed {
-				writeError(w, http.StatusConflict, "base_url is managed by the operator")
-				return
-			}
-			// Identical to the managed value: accept the request without persisting.
-			delete(req, "base_url")
-		} else if env := normalizeBaseURL(os.Getenv("BASE_URL")); env != "" && !s.DisableEnvFallback {
-			if normalized != env {
-				writeError(w, http.StatusConflict, "base_url is managed by the BASE_URL environment variable")
-				return
-			}
-			// Identical to the env-managed value: accept the request without persisting.
-			delete(req, "base_url")
-		}
-	}
-
-	if rawUpdate, hasUpdate := req["update_check_enabled"]; hasUpdate {
-		enabledVal, ok := rawUpdate.(bool)
-		if !ok {
-			writeError(w, http.StatusUnprocessableEntity, "invalid update_check_enabled")
-			return
-		}
-		updateRes := s.resolveUpdateCheck(r.Context())
-		if updateRes.Source == "managed" {
-			if enabledVal != updateRes.Enabled {
-				writeError(w, http.StatusConflict, "update check setting is managed by the operator")
-				return
-			}
-			delete(req, "update_check_enabled")
-		} else if updateRes.Source == "env" {
-			if enabledVal != updateRes.Enabled {
-				writeError(w, http.StatusConflict, "update check setting is managed by the DISABLE_UPDATE_CHECK environment variable")
-				return
-			}
-			delete(req, "update_check_enabled")
-		} else {
-			if enabledVal {
-				req["update_check_enabled"] = "true"
-			} else {
-				req["update_check_enabled"] = "false"
-			}
-		}
-	}
-
-	if rawLang, hasLang := req["default_language"]; hasLang {
-		langStr, ok := rawLang.(string)
-		if !ok {
-			writeError(w, http.StatusUnprocessableEntity, "invalid default_language")
-			return
-		}
-		normLang := ""
-		if strings.TrimSpace(langStr) != "" {
-			var err error
-			normLang, err = domain.NormalizeLanguageCode(langStr)
-			if err != nil {
-				writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("default_language must be empty or one of %s", strings.Join(domain.SupportedLanguages, ", ")))
-				return
-			}
-		}
-		langRes := s.resolveDefaultLanguage(r.Context())
-		if langRes.Source == "env" {
-			if normLang != langRes.Language {
-				writeError(w, http.StatusConflict, "default_language is managed by the DEFAULT_LANGUAGE environment variable")
-				return
-			}
-			// Identical to the env-managed value: accept without persisting.
-			delete(req, "default_language")
-		} else if s.DemoMode {
-			if normLang != langRes.Language {
-				writeError(w, http.StatusForbidden, "default_language cannot be changed in demo mode")
-				return
-			}
-			delete(req, "default_language")
-		} else {
-			req["default_language"] = normLang
-		}
-	}
-
-	allowed := map[string]bool{
-		"base_url":               true,
-		"timezone":               true,
-		"due_date_average_count": true,
-		"currency_code":            true,
-		"default_language":         !s.DemoMode,
-		"default_label_print_mode": true,
-		"default_printer_id":       true,
-		"audit_interval_days":      true,
-		"update_check_enabled":   !s.DemoMode && s.UpdateChecker != nil,
-		"oidc_issuer":            !s.DemoMode,
-		"oidc_client_id":         !s.DemoMode,
-		"oidc_client_secret":     !s.DemoMode,
-		"oidc_scopes":            !s.DemoMode,
-		"oidc_groups_claim":      !s.DemoMode,
-		"oidc_admin_group":       !s.DemoMode,
-		"oidc_auto_provision":    !s.DemoMode,
-		"oidc_force":             !s.DemoMode,
-		"llm_provider":           !s.DemoMode,
-		"llm_model":              !s.DemoMode,
-		"llm_receipt_model":      !s.DemoMode,
-		"llm_api_key":            !s.DemoMode,
-		"llm_base_url":           !s.DemoMode,
-	}
-
-	if rawCur, hasCur := req["currency_code"]; hasCur {
-		curStr, ok := rawCur.(string)
-		if !ok {
-			writeError(w, http.StatusUnprocessableEntity, "invalid currency_code")
-			return
-		}
-		normCur, err := domain.NormalizeCurrencyCode(curStr)
-		if err != nil {
-			writeError(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		req["currency_code"] = normCur
-	}
-
-	if rawMode, hasMode := req["default_label_print_mode"]; hasMode {
-		modeStr, ok := rawMode.(string)
-		if !ok {
-			writeError(w, http.StatusUnprocessableEntity, "invalid default_label_print_mode")
-			return
-		}
-		modeStr = strings.TrimSpace(modeStr)
-		if !isValidLabelPrintMode(modeStr) {
-			writeError(w, http.StatusUnprocessableEntity, "default_label_print_mode must be one of per_item, single, or none")
-			return
-		}
-		req["default_label_print_mode"] = modeStr
-	}
-
-	clearDefaultPrinter := false
-	if rawPrinter, hasPrinter := req["default_printer_id"]; hasPrinter {
-		if rawPrinter == nil {
-			clearDefaultPrinter = true
-			delete(req, "default_printer_id")
-		} else {
-			num, ok := rawPrinter.(float64)
-			if !ok {
-				writeError(w, http.StatusUnprocessableEntity, "invalid default_printer_id")
-				return
-			}
-			id := int64(num)
-			if float64(id) != num || id <= 0 {
-				writeError(w, http.StatusUnprocessableEntity, "invalid default_printer_id")
-				return
-			}
-			if status, msg := s.validateDefaultPrinterSelection(r.Context(), id); status != 0 {
-				if status == http.StatusInternalServerError {
-					writeInternalError(w, "validate default printer", errors.New(msg))
-				} else {
-					writeError(w, status, msg)
-				}
-				return
-			}
-			req["default_printer_id"] = strconv.FormatInt(id, 10)
-		}
-	}
-
-	if raw, has := req["audit_interval_days"]; has {
-		num, ok := raw.(float64)
-		if !ok {
-			writeError(w, http.StatusUnprocessableEntity, "invalid audit_interval_days")
-			return
-		}
-		n := int(num)
-		if float64(n) != num || n < 0 || n > maxAuditIntervalDays {
-			writeError(w, http.StatusUnprocessableEntity, "audit_interval_days must be an integer between 0 and 3650")
-			return
-		}
-		req["audit_interval_days"] = strconv.Itoa(n)
-	}
-
-	if rawTZ, hasTZ := req["timezone"]; hasTZ {
-		tzStr, ok := rawTZ.(string)
-		if !ok {
-			writeError(w, http.StatusUnprocessableEntity, "invalid timezone")
-			return
-		}
-		tzStr = strings.TrimSpace(tzStr)
-		if err := notify.ValidateTimezone(tzStr); err != nil {
-			writeError(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		req["timezone"] = tzStr
-	}
-
-	if !s.DemoMode {
-		oidcCfg := s.oidcConfig(r.Context(), r)
-		nextIssuer := oidcCfg.Issuer
-		nextClientID := oidcCfg.ClientID
-		nextForce := oidcCfg.Force
-		explicitForce := false
-
-		if v, ok := req["oidc_issuer"]; ok && v != nil {
-			nextIssuer = strings.TrimSpace(fmt.Sprintf("%v", v))
-		}
-		if v, ok := req["oidc_client_id"]; ok && v != nil {
-			nextClientID = strings.TrimSpace(fmt.Sprintf("%v", v))
-		}
-		if v, ok := req["oidc_force"]; ok && v != nil {
-			nextForce = strings.EqualFold(strings.TrimSpace(fmt.Sprintf("%v", v)), "true")
-			explicitForce = true
-		}
-
-		nextEnabled := nextIssuer != "" && nextClientID != ""
-		if nextForce && !nextEnabled {
-			if explicitForce {
-				writeError(w, http.StatusUnprocessableEntity, "configure OIDC issuer and client ID before forcing OIDC")
-				return
-			}
-			req["oidc_force"] = "false"
-		} else if explicitForce {
-			if nextForce {
-				req["oidc_force"] = "true"
-			} else {
-				req["oidc_force"] = "false"
-			}
-		}
-	}
-
-	tzChanged := false
-	if clearDefaultPrinter {
-		if err := s.deleteSetting(r.Context(), "default_printer_id"); err != nil {
-			writeInternalError(w, "clear default printer setting", err)
-			return
-		}
-	}
-	for k, v := range req {
-		if !allowed[k] || v == nil {
-			continue
-		}
-		if k == "base_url" {
-			normalized := normalizeBaseURL(fmt.Sprintf("%v", v))
-			var err error
-			if normalized == "" {
-				err = s.deleteSetting(r.Context(), k)
-			} else {
-				err = s.setSetting(r.Context(), k, normalized)
-			}
-			if err != nil {
-				writeInternalError(w, "update setting", err)
-				return
-			}
-			continue
-		}
-		if k == "timezone" {
-			tzStr := strings.TrimSpace(fmt.Sprintf("%v", v))
-			if tzStr != s.getSetting(r.Context(), "timezone", "", "") {
-				tzChanged = true
-			}
-			var err error
-			if tzStr == "" {
-				err = s.deleteSetting(r.Context(), k)
-			} else {
-				err = s.setSetting(r.Context(), k, tzStr)
-			}
-			if err != nil {
-				writeInternalError(w, "update setting", err)
-				return
-			}
-			continue
-		}
-		if k == "oidc_scopes" {
-			normalized := strings.Join(strings.Fields(fmt.Sprintf("%v", v)), " ")
-			var err error
-			if normalized == "" {
-				err = s.deleteSetting(r.Context(), k)
-			} else {
-				err = s.setSetting(r.Context(), k, normalized)
-			}
-			if err != nil {
-				writeInternalError(w, "update setting", err)
-				return
-			}
-			continue
-		}
-		if k == "oidc_groups_claim" || k == "oidc_admin_group" {
-			normalized := strings.TrimSpace(fmt.Sprintf("%v", v))
-			var err error
-			if normalized == "" {
-				err = s.deleteSetting(r.Context(), k)
-			} else {
-				err = s.setSetting(r.Context(), k, normalized)
-			}
-			if err != nil {
-				writeInternalError(w, "update setting", err)
-				return
-			}
-			continue
-		}
-		if err := s.setSetting(r.Context(), k, fmt.Sprintf("%v", v)); err != nil {
-			writeInternalError(w, "update setting", err)
-			return
-		}
-	}
-	if tzChanged {
-		s.notifyPrefsChanged(r.Context())
-	}
-	s.handleGetSettings(w, r)
-}
-
-type llmFeatureProbeResult struct {
-	Tested bool   `json:"tested"`
-	OK     bool   `json:"ok"`
-	Error  string `json:"error,omitempty"`
-}
-
-func (s *Server) handleTestLLMSettings(w http.ResponseWriter, r *http.Request) {
-	if s.DemoMode {
-		writeError(w, http.StatusForbidden, "disabled in demo mode")
-		return
-	}
-	if s.LLMOverride != nil {
-		writeError(w, http.StatusForbidden, "LLM configuration is managed by the operator")
-		return
-	}
-
-	var req struct {
-		Provider     string `json:"llm_provider"`
-		Model        string `json:"llm_model"`
-		ReceiptModel string `json:"llm_receipt_model"`
-		BaseURL      string `json:"llm_base_url"`
-		APIKey       string `json:"llm_api_key"`
-	}
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	provider := strings.ToLower(strings.TrimSpace(req.Provider))
-	model := strings.TrimSpace(req.Model)
-	receiptModel := strings.TrimSpace(req.ReceiptModel)
-	baseURL := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
-
-	switch provider {
-	case "anthropic", "openai", "gemini", "openai-compatible":
-	default:
-		writeError(w, http.StatusUnprocessableEntity, "unsupported llm_provider")
-		return
-	}
-	if model == "" && receiptModel == "" {
-		writeError(w, http.StatusUnprocessableEntity, "provide at least one model to test")
-		return
-	}
-
-	apiKey := strings.TrimSpace(req.APIKey)
-	if apiKey == "" {
-		saved := s.llmConfig(r.Context())
-		if strings.EqualFold(provider, strings.TrimSpace(saved.Provider)) &&
-			baseURL == strings.TrimRight(strings.TrimSpace(saved.BaseURL), "/") {
-			apiKey = saved.APIKey
-		}
-	}
-
-	cfg := llm.Config{
-		Provider:     provider,
-		Model:        model,
-		ReceiptModel: receiptModel,
-		BaseURL:      baseURL,
-		APIKey:       apiKey,
-	}
-
-	overallOK := true
-	var classificationRes llmFeatureProbeResult
-	if cfg.Enabled() {
-		classificationRes.Tested = true
-		if err := s.LLM.TestClassification(r.Context(), cfg); err != nil {
-			log.Printf("llm test classification failed (provider=%s model=%s): %v", cfg.Provider, cfg.Model, err)
-			classificationRes.Error = llm.SanitizeProbeError(err)
-			overallOK = false
-		} else {
-			classificationRes.OK = true
-		}
-	}
-
-	var receiptRes llmFeatureProbeResult
-	if cfg.ReceiptEnabled() {
-		receiptRes.Tested = true
-		if err := s.LLM.TestReceiptVision(r.Context(), cfg); err != nil {
-			log.Printf("llm test receipt vision failed (provider=%s model=%s): %v", cfg.Provider, cfg.ReceiptModel, err)
-			receiptRes.Error = llm.SanitizeProbeError(err)
-			overallOK = false
-		} else {
-			receiptRes.OK = true
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":             overallOK,
-		"classification": classificationRes,
-		"receipt":        receiptRes,
-	})
 }
 
 func todayUTC() time.Time {

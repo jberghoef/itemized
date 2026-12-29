@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"time"
@@ -85,8 +86,12 @@ type Config struct {
 	DisableEnvFallback bool
 	MCPOAuthEnabled    bool
 	// TrustProxy controls whether X-Forwarded-* headers influence request
-	// derived URLs.
+	// derived URLs and single-hop client IP extraction.
 	TrustProxy bool
+	// TrustedProxies optionally supplies explicit reverse-proxy IP/CIDR
+	// prefixes used to verify peers and peel X-Forwarded-For hops for rate
+	// limiting.
+	TrustedProxies []netip.Prefix
 	// Timezone is the instance default household timezone, used when no
 	// settings.timezone override is persisted.
 	Timezone *time.Location
@@ -170,6 +175,7 @@ func New(cfg Config) (*Instance, error) {
 	srv.DisableEnvFallback = cfg.DisableEnvFallback
 	srv.MCPOAuthEnabled = cfg.MCPOAuthEnabled || (!cfg.DisableEnvFallback && strings.EqualFold(strings.TrimSpace(os.Getenv("MCP_OAUTH_ENABLED")), "true"))
 	srv.TrustProxy = cfg.TrustProxy
+	srv.TrustedProxies = cfg.TrustedProxies
 	srv.DisableNetworkPrinters = cfg.DisableNetworkPrinters
 
 	if cfg.MediaStore != nil {

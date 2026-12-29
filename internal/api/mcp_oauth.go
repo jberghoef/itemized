@@ -128,7 +128,7 @@ func submittedOAuthClientID(r *http.Request) string {
 }
 
 func (s *Server) oauthClientRateLimitKey(r *http.Request) string {
-	return "client:" + submittedOAuthClientID(r) + "|ip:" + clientIP(r, s.TrustProxy)
+	return "client:" + submittedOAuthClientID(r) + "|ip:" + s.clientIP(r)
 }
 
 func (s *Server) oauthClientRateLimitAllowed(w http.ResponseWriter, key string) bool {

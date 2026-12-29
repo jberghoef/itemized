@@ -33,7 +33,7 @@ The full rationale lives in `openspec/changes/mcp-http-loopback/design.md`
   MCP authentication, and client-management HTTP handlers
 - `internal/auth/oauth_revocation_test.go` — password change/reset revocation
   and logout-preservation tests
-- `internal/db/migrations/027_mcp_oauth.sql` — OAuth clients, codes, PKCE,
+- `internal/db/migrations/031_mcp_oauth.sql` — OAuth clients, codes, PKCE,
   tokens, assertions, and provider-secret tables
 - `web/src/pages/OAuthConsentPage.tsx`,
   `web/src/components/settings/OAuthClientsPanel.tsx`, and their tests — the
@@ -48,8 +48,8 @@ The full rationale lives in `openspec/changes/mcp-http-loopback/design.md`
   removed shared layer
 - `docs/configure/mcp-server.md`, `docs/mcp-tools.md` — MCP documentation
 - `openspec/` — change specs and specs
-- `internal/db/migrations/026_email_self_set.sql`,
-  `internal/db/migrations/028_legacy_email_self_set.sql`,
+- `internal/db/migrations/030_email_self_set.sql`,
+  `internal/db/migrations/032_legacy_email_self_set.sql`,
   `web/src/components/settings/SsoLinkCard.tsx`,
   `docs/configure/sso-account-linking.md` — OIDC account linking and the legacy provenance backfill
 - `changelog.d/` — changelog fragments
@@ -57,8 +57,8 @@ The full rationale lives in `openspec/changes/mcp-http-loopback/design.md`
 
 ## Sync notes (2026-12-28, upstream 1.25.0)
 
-- Migration numbers interleave with upstream's: fork `026_email_self_set`,
-  `027_mcp_oauth`, `028_legacy_email_self_set` sort lexically between upstream's
+- Migration numbers interleave with upstream's: fork `030_email_self_set`,
+  `031_mcp_oauth`, `032_legacy_email_self_set` sort lexically between upstream's
   `026_printer_rotation`…`029_partial_stock_tracking`. Migrations are tracked by
   filename and applied in lexical order; the chains are independent (different
   tables), so this is safe. At the next sync, renumber any *unreleased* fork
