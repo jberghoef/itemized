@@ -1,0 +1,22 @@
+{
+  "0": "HTTP Handlers & Responses",
+  "3": "Users & Auth Service",
+  "7": "Server Construction & Demo Mode",
+  "12": "Domain Model & Measurements",
+  "15": "Action Menus & Bulk Bars",
+  "19": "Release Tooling",
+  "20": "Web Package Dependencies",
+  "22": "CI Deploy Workflows",
+  "25": "Scanner Drawer & Due Dates",
+  "26": "Shopping Page & Label Printing",
+  "28": "Stores & Event Brokers",
+  "29": "Currency & Price History",
+  "30": "Shopping List Tests",
+  "31": "Update Checker",
+  "32": "Settings Panels & Help",
+  "33": "Label Rendering",
+  "34": "Update Metrics Worker",
+  "35": "Docs Check & Generation",
+  "36": "Products Page & Scroll Restore",
+  "37": "Web API Types"
+}
