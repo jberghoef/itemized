@@ -7,28 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Unreleased changes live as fragments in [`changelog.d/`](changelog.d/). Do not add entries here by hand; `make release-prepare` assembles this section on release.
 
-## [1.27.0] - 2026-12-30
+## [1.27.0] - 2026-12-29
 
-1.27.0 streamlines the **Scan** modal by consolidating top-level scanning workflows into four underline tabs (**Purchase**, **Consume**, **Transfer**, and **Audit**) and folding **Open** and partial-stock level updates together under **Consume**. Scanning an unopened item QR code in **Open** continues to open it in one step with **Undo**, while scanning an already-opened tracked item—or a tracked product or location—lets you adjust its remaining percentage right from the scanner or enable partial stock tracking in one tap. Saved legacy `open` scan preferences migrate automatically to **Consume**.
-
-### Upgrade notes
-
-- **No manual migration steps or new required environment variables.** Pull the new image or replace the binary and restart.
-- **No Home Assistant App contract changes.** No changes to `AUTH_MODE`, `HA_APP_SLUG`, `HA_TRUSTED_PROXIES`, `TRUST_INGRESS_HEADER`, `TRUST_PROXY`, `BASE_URL`, `/up`, Ingress behavior, or `/data/itemized.db`; no wrapper action is required.
-
-### Changed
-
-- **Cleaner Scan tabs and merged Open + level updates.** The **Scan** modal now uses four underline mode tabs (`Purchase`, `Consume`, `Transfer`, `Audit`) matching the mobile header navigation with sub-controls tucked below the divider, consolidating `Consume` into **Used**, **Open**, and **Spoiled** (migrating saved `open` preferences to **Consume**). Scanning an unopened item QR in **Open** still opens it in one step with **Undo**, while scanning an already-opened tracked item (or a tracked product/location) lets you adjust its remaining percentage right there—or enable partial stock tracking in one tap for already-opened non-tracked items.
-
-## [1.26.0] - 2026-12-28
-
-1.26.0 adds defense-in-depth security hardening for Web Push egress, HTTP security headers, and reverse-proxy IP trust. Outbound Web Push requests now enforce strict public HTTPS validation, DNS-rebinding-safe dialing, redirect refusal, and RFC 6598/IANA special-purpose IP blocking while respecting configured `HTTPS_PROXY`/`HTTP_PROXY` proxies, and the server now sends baseline security headers and a SPA Content Security Policy. This release also wraps inventory mutations in atomic SQLite transactions to prevent concurrent double-actions, refines responsive navigation and table breakpoints so tables no longer clip beside the sidebar, and fixes the bulk **Consume All** confirmation dialog staying open after completion.
+1.27.0 syncs this fork with upstream 1.26.0 — Web Push SSRF hardening, HTTP security headers, reverse-proxy IP trust, atomic inventory transactions, responsive navigation fixes, and a major API handler refactoring into modular files. Fork migrations are renumbered from 026/027/028 to 030/031/032 to avoid prefix collisions with upstream's new migration uniqueness guard.
 
 ### Upgrade notes
 
+- **Fork migrations renumbered.** `026_email_self_set.sql` → `030_email_self_set.sql`, `027_mcp_oauth.sql` → `031_mcp_oauth.sql`, `028_legacy_email_self_set.sql` → `032_legacy_email_self_set.sql`. Existing installations are unaffected — already-applied migrations are tracked by filename in `schema_migrations` and the renumbered files are treated as new, but their changes are idempotent (column adds use `IF NOT EXISTS` semantics via the migration runner).
 - **New optional `TRUSTED_PROXIES` environment variable.** Adds optional `TRUSTED_PROXIES` (comma-separated IP/CIDR list) for verifying reverse-proxy peers and peeling multi-hop `X-Forwarded-For` chains. Existing single-proxy `TRUST_PROXY=true` setups continue to work without changes (now trusting forwarding headers only from private/loopback peers using the rightmost valid hop); multi-hop setups (e.g., Cloudflare behind Caddy/nginx) should set `TRUSTED_PROXIES`.
-- **No manual migration steps or new required environment variables.** Pull the new image or replace the binary and restart.
-- **Home Assistant App compatibility preserved.** New baseline security headers (`X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy` with `frame-ancestors 'self'`) and `TRUST_PROXY` hardening preserve Home Assistant Ingress and barcode scanning with no changes to `AUTH_MODE`, `HA_APP_SLUG`, `HA_TRUSTED_PROXIES`, `TRUST_INGRESS_HEADER`, `BASE_URL`, `/up`, or `/data/itemized.db`; no wrapper action is required.
+- **No Home Assistant App contract changes.** No changes to `AUTH_MODE`, `HA_APP_SLUG`, `HA_TRUSTED_PROXIES`, `TRUST_INGRESS_HEADER`, `TRUST_PROXY`, `BASE_URL`, `/up`, Ingress behavior, or `/data/itemized.db`; no wrapper action is required.
 
 ### Security
 
@@ -37,12 +24,46 @@ Unreleased changes live as fragments in [`changelog.d/`](changelog.d/). Do not a
 
 ### Changed
 
+- **API handlers refactored into modular files.** Upstream split the monolithic `catalog.go` into `categories.go`, `locations.go`, `variants.go`, `products_bulk.go`, `products_reclassify.go`, and `settings.go`. Fork-specific changes (OAuth/MCP routes, variant ownership validation, consumed-item guards) were ported to the new structure.
 - **Responsive navigation and table breakpoints.** Move the mobile navigation switch to `896px`, switch inventory, item, and price-history tables to single-column cards based on available content width (around `1200px` for Inventory) so tables no longer clip beside the sidebar, keep Settings and User Guide split-pane navigation at `1024px+` to prevent dual sidebars, and include `Select all` / `Deselect all` in the desktop bulk `More` menu.
 
 ### Fixed
 
 - **Atomic inventory transactions.** Wrapped item consume, open, transfer, bulk action, update, inventory audit apply, and purchase automatic due-date calculations in single SQLite transactions with conditional state guards and `RowsAffected` checks so concurrent taps cannot double-consume, double-open, double-reprint, or lose updates.
 - **Bulk Consume All confirmation dialog.** Close the confirmation modal automatically once bulk **Consume All** finishes instead of leaving it open as a duplicate prompt.
+- **Variant validation deadlock in bulk update.** The fork's `validateVariantOfProduct` now accepts a `sqlQuerier` so it works inside transactions without exhausting SQLite's single-connection pool.
+
+## [1.26.0] - 2026-12-28
+
+1.26.0 fixes OIDC account-linking security issues (verified-email requirement, fail-closed legacy linking), so upgrading is recommended. It syncs this fork with upstream 1.22.0 through 1.25.0 — label printing controls with per-printer rotation and default printers, 13 new UI languages (18 total) with five new currencies, partial stock tracking with depletion forecasting, bulk product editing, per-digest notification schedules, and location-scoped stock overviews — and adds OAuth 2.1 with PKCE for MCP clients such as claude.ai, Home Assistant, and Claude Code.
+
+### Upgrade notes
+
+- Applies seven SQLite migrations on startup: upstream `026_printer_rotation.sql`, `027_user_default_printer.sql`, `028_per_digest_schedules.sql`, and `029_partial_stock_tracking.sql` (first time fork users receive the upstream 1.22.0–1.24.0 schema changes), plus fork `026_email_self_set.sql`, `027_mcp_oauth.sql`, and `028_legacy_email_self_set.sql`. Filename numbering interleaves lexically; the chains are independent and all apply automatically.
+- **Existing member accounts may need manual OIDC linking after upgrading.** Legacy email provenance is treated as unknown, so automatic linking fails closed until the user links the identity explicitly under Settings, Account & Preferences. authentik sends `email_verified: false` by default and some providers omit the claim; with forced OIDC, set `OIDC_RECOVERY=true` to sign in with a password and link the account. Changing or resetting a password also clears the linked OIDC identity; re-link under Settings after a password change.
+- **OAuth for MCP clients is disabled by default.** Set `MCP_OAUTH_ENABLED=true` and configure an HTTPS Base URL to enable it; it is unavailable in demo mode and `AUTH_MODE=home_assistant`. Building from source now requires Go 1.27+.
+- `DEFAULT_LANGUAGE` now accepts 13 additional locale codes (`it`, `pt-BR`, `pl`, `sv`, `nb`, `da`, `fi`, `cs`, `ja`, `zh-CN`, `zh-TW`, `ko`, `tr`); existing configurations require no changes.
+- `/api/notifications/preferences` replaces `digest_time` with `expiration_digest_time`, `shopping_list_digest_time`, `expiration_days`, and `shopping_list_days` (upstream 1.24.0); API consumers must update. Existing digest times are preserved for both digests.
+- **No Home Assistant App contract changes.** No changes to `AUTH_MODE`, `HA_APP_SLUG`, `HA_TRUSTED_PROXIES`, `TRUST_INGRESS_HEADER`, `TRUST_PROXY`, `BASE_URL`, `/up`, Ingress behavior, or `/data/itemized.db`; no wrapper action is required.
+
+### Security
+
+- **OIDC links are revoked on password change and reset.** Changing or resetting a password now clears the linked OIDC identity along with sessions and OAuth tokens, so credential revocation fully evicts an attacker who linked an identity.
+- **Self-chosen emails are untrusted for OIDC auto-linking, whatever the role.** Admin self-service email changes no longer stay trusted; automatic linking by verified-email match is refused until the identity is linked explicitly under Settings.
+- **Legacy OIDC email linking fails closed.** Existing member accounts are treated as having unknown email provenance during upgrade, so automatic linking is refused until the user links the identity explicitly under Settings, Account & Preferences.
+- **Safer OIDC account linking**: an identity is linked to an existing account by email only when your provider asserts `email_verified`, the account is not already linked and a member did not choose the address. You can link your own account under Settings, Account & Preferences.
+
+### Added
+
+- **OAuth for MCP clients.** Connect claude.ai, Home Assistant, and Claude Code with manual OAuth clients, PKCE, browser consent, rotating refresh tokens, and user/admin revocation under Settings.
+
+### Fixed
+
+- **Location-scoped consume-next re-checks the scope when claiming.** The claim UPDATE now also guards the requested location scope, so a concurrent transfer cannot consume an item that moved out of scope between selection and claim.
+- **MCP calls run as the caller.** An MCP session ID no longer carries the identity of whoever opened it into later requests; the endpoint is now stateless. (Carried over from this fork's 1.22.0 notes.)
+- **OAuth sign-in hardening.** Keep recovery from changing saved OIDC settings, accept valid consent origins, and prevent consent framing on every consent route variant.
+- **OAuth endpoint protection.** Apply client-and-IP authentication failure budgets before bcrypt on token and revocation requests without charging ordinary grant errors.
+- **OAuth token maintenance.** Return successful revocation for invalid tokens, retain used codes and rotated refresh tokens for replay detection during cleanup, and validate Unicode client names correctly.
 
 ## [1.25.0] - 2026-12-27
 
