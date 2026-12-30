@@ -16,6 +16,7 @@ import (
 
 	"itemized/internal/api"
 	"itemized/internal/db"
+	"itemized/internal/upc"
 )
 
 func TestAPIDocsErrorCatalog(t *testing.T) {
@@ -149,6 +150,20 @@ func TestAPIDocsExamplesExecute(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close() })
 
 	srv := api.NewServer(conn, nil)
+	// Stub the Open Food Facts client so the executable examples never call
+	// the live upstream API, which rate-limits and answers 503 (that made
+	// this test flaky). Mirrors the stub in internal/api/upc_search_test.go.
+	upcStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v2/search" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"count": 1, "products": [{"code": "012345678905", "product_name": "Oat milk", "brands": "Example", "quantity": "1 l", "product_type": "food"}]}`))
+	}))
+	t.Cleanup(upcStub.Close)
+	srv.UPC = &upc.Client{BaseURL: upcStub.URL, HTTPClient: upcStub.Client()}
+
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
