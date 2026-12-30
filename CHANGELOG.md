@@ -7,6 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Unreleased changes live as fragments in [`changelog.d/`](changelog.d/). Do not add entries here by hand; `make release-prepare` assembles this section on release.
 
+## [1.28.1] - 2026-12-30
+
+1.28.1 is a maintenance patch for the fork with no changes to user-facing behavior. The fork's translation keys now live in a dedicated overlay catalog instead of the upstream locale files, which keeps future upstream syncs conflict-free. Maintainers also gain `scripts/sync-upstream.sh`, a consent-gated helper that rebases the fork onto upstream with FORK.md-driven conflict triage.
+
+### Upgrade notes
+
+- **No manual migration steps or new required environment variables.** Pull the new image or replace the binary and restart.
+
+### Changed
+
+- **Fork sync tooling and translation overlay.** Added `scripts/sync-upstream.sh`, a consent-gated upstream rebase entry point with FORK.md-driven conflict triage and rerere-assisted resolution, and moved the fork's translation keys into a `web/src/locales/fork/` overlay that is deep-merged at runtime, so upstream locale updates no longer conflict with fork strings.
+
 ## [1.28.0] - 2026-12-30
 
 1.28.0 brings Open Food Facts to AI assistants and API consumers. MCP clients can now look up barcodes and search products by name before creating catalog entries, and a new REST endpoint offers the same text search for integrations. Both are read-only and inherit the existing demo-mode rate limits.
@@ -869,7 +881,8 @@ This is a maintenance release to update our release process.
 
 * trigger Cloudflare Pages rebuild on release and pass secrets to workflow ([f4bd8a6](https://github.com/itemizedapp/itemized/commit/f4bd8a63fe16019ecdfb965b5bf7b31c31c2ec13))
 
-[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.28.0...HEAD
+[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.28.1...HEAD
+[1.28.1]: https://github.com/itemizedapp/itemized/compare/v1.28.0...v1.28.1
 [1.28.0]: https://github.com/itemizedapp/itemized/compare/v1.27.1...v1.28.0
 [1.27.1]: https://github.com/itemizedapp/itemized/compare/v1.27.0...v1.27.1
 [1.27.0]: https://github.com/itemizedapp/itemized/compare/v1.26.0...v1.27.0
