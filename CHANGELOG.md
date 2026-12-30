@@ -7,6 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Unreleased changes live as fragments in [`changelog.d/`](changelog.d/). Do not add entries here by hand; `make release-prepare` assembles this section on release.
 
+## [1.28.0] - 2026-12-30
+
+1.28.0 brings Open Food Facts to AI assistants and API consumers. MCP clients can now look up barcodes and search products by name before creating catalog entries, and a new REST endpoint offers the same text search for integrations. Both are read-only and inherit the existing demo-mode rate limits.
+
+### Upgrade notes
+
+- **No manual migration steps or new required environment variables.** Pull the new image or replace the binary and restart.
+
+### Added
+
+- **Open Food Facts over MCP and REST search.** AI assistants can now look up barcodes (`lookup_barcode`) and search Open Food Facts by name (`search_open_food_facts`) before creating products. A new `POST /api/upc/search` REST endpoint offers the same text search for integrations.
+
 ## [1.27.1] - 2026-12-29
 
 1.27.1 delivers security hardening for Web Push, HTTP headers and reverse-proxy IP handling, so upgrading is recommended. It replaces 1.27.0, which was never published: that build failed to start on upgrade from 1.26.0. It also syncs this fork with upstream 1.26.0; see the 1.27.0 entry for the full list of changes.
@@ -857,7 +869,8 @@ This is a maintenance release to update our release process.
 
 * trigger Cloudflare Pages rebuild on release and pass secrets to workflow ([f4bd8a6](https://github.com/itemizedapp/itemized/commit/f4bd8a63fe16019ecdfb965b5bf7b31c31c2ec13))
 
-[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.27.1...HEAD
+[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.28.0...HEAD
+[1.28.0]: https://github.com/itemizedapp/itemized/compare/v1.27.1...v1.28.0
 [1.27.1]: https://github.com/itemizedapp/itemized/compare/v1.27.0...v1.27.1
 [1.27.0]: https://github.com/itemizedapp/itemized/compare/v1.26.0...v1.27.0
 [1.26.0]: https://github.com/itemizedapp/itemized/compare/v1.25.0...v1.26.0
