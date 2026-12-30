@@ -1,6 +1,7 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import en from "../locales/en.json";
+import forkEn from "../locales/fork/en.json";
 import type { SupportedLanguage } from "./languages";
 
 const localeLoaders: Record<Exclude<SupportedLanguage, "en">, () => Promise<{ default: Record<string, unknown> }>> = {
@@ -25,6 +26,9 @@ const localeLoaders: Record<Exclude<SupportedLanguage, "en">, () => Promise<{ de
 
 const loadedLocales = new Set<SupportedLanguage>(["en"]);
 
+// Fork overlay catalogs (web/src/locales/fork/), lazy-loaded per locale.
+const forkOverlayLoaders = import.meta.glob<{ default: Record<string, unknown> }>("../locales/fork/*.json");
+
 void i18n.use(initReactI18next).init({
   resources: {
     en: { translation: en },
@@ -40,12 +44,20 @@ void i18n.use(initReactI18next).init({
   returnNull: false,
 });
 
+// Deep-merge the English fork overlay over the upstream catalog (design D5).
+i18n.addResourceBundle("en", "translation", forkEn, true, true);
+
 export async function loadLanguageBundle(lang: SupportedLanguage): Promise<void> {
   if (loadedLocales.has(lang) || lang === "en") return;
   const loader = localeLoaders[lang];
   if (!loader) return;
   const mod = await loader();
   i18n.addResourceBundle(lang, "translation", mod.default, true, true);
+  const forkLoader = forkOverlayLoaders[`../locales/fork/${lang}.json`];
+  if (forkLoader) {
+    const forkMod = await forkLoader();
+    i18n.addResourceBundle(lang, "translation", forkMod.default, true, true);
+  }
   loadedLocales.add(lang);
 }
 
