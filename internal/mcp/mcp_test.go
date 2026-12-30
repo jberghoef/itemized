@@ -576,10 +576,11 @@ func TestMCPToolsList(t *testing.T) {
 		"create_barcode": true, "delete_barcode": true,
 		"create_items": true, "update_item": true, "delete_item": true,
 		"open_item": true, "transfer_item": true,
+		"lookup_barcode": true, "search_open_food_facts": true,
 	}
 
-	if len(result.Tools) != 35 {
-		t.Fatalf("expected 35 tools, got %d", len(result.Tools))
+	if len(result.Tools) != 37 {
+		t.Fatalf("expected 37 tools, got %d", len(result.Tools))
 	}
 	for _, tool := range result.Tools {
 		if !expected[tool.Name] {

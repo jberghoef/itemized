@@ -16,6 +16,8 @@ screens:
 
 When you scan an unknown retail barcode in **Purchase** mode, itemized looks up the UPC/EAN across the **Open Facts** databases—**OpenFoodFacts**, **OpenProductsFacts**, **OpenBeautyFacts**, and **OpenPetFoodFacts**—and pre-fills the product details so you do not have to type everything by hand. The match banner names the database that supplied the result.
 
+The same Open Food Facts data is available programmatically: `POST /api/upc/lookup` resolves a single barcode and `POST /api/upc/search` searches by free text (for example `{"query": "oat milk"}`). Both are also exposed as read-only MCP tools (`lookup_barcode` and `search_open_food_facts`) so AI assistants can identify products before creating catalog entries. See the [HTTP API reference](../api.md) and [MCP tools reference](../mcp-tools.md).
+
 ## Configuring optional AI classification
 
 Out of the box, the Open Facts databases provide raw product titles and brands. To automatically normalize names into your `Item, Variety, Detail` style, suggest the best matching **Category** and **Location**, and match receipt photos in Shopping Mode:

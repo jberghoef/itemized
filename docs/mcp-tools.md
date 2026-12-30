@@ -9,7 +9,7 @@ capabilities:
 screens: []
 ---
 
-The MCP server exposes 35 tools. See the [MCP server guide](configure/mcp-server.md) for setup and authentication. Tools invoke the same REST API handlers in-process, so validation, role checks, and error messages match their REST equivalents.
+The MCP server exposes 37 tools. See the [MCP server guide](configure/mcp-server.md) for setup and authentication. Tools invoke the same REST API handlers in-process, so validation, role checks, and error messages match their REST equivalents.
 
 ## Inventory (read-only)
 
@@ -85,6 +85,15 @@ The MCP server exposes 35 tools. See the [MCP server guide](configure/mcp-server
 | Tool | Description |
 |------|-------------|
 | `get_summary` | Get inventory summary with counts (in-stock, due soon, overdue, low stock, shopping list) |
+
+## Open Food Facts (read-only)
+
+| Tool | Description |
+|------|-------------|
+| `lookup_barcode` | Look up a retail barcode (UPC/EAN) in the Open Food Facts databases. Returns barcode, title, description, measurement, and source |
+| `search_open_food_facts` | Search Open Food Facts by free text. Returns a bounded list of matching products and the total count. Accepts `query` (required), `page` (default 1), and `page_size` (default 20, max 50) |
+
+Both tools return upstream Open Food Facts data—verify results before creating a product. They work in demo mode subject to the shared 5-per-minute demo UPC rate limit.
 
 ## Server instructions
 
