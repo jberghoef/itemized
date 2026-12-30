@@ -20,13 +20,14 @@
 
 - [x] 3.1 Run the full verification suite and fix all findings: `go test ./...`, `go vet ./...`, `gopls check` on modified/all Go files, `make docs-build`, `make docs-check`, `make i18n-check`, `make release-check`, `cd web && npm run test`, and `make build`. Do NOT run `make docs-screenshots` (release-only per openspec/config.yaml). Verify every command exits 0 and `git status` shows no stale generated files after `make docs-build`.
 
-  Caveat (accepted 2026-12-30): `go test ./...` is intermittently red because
-  `TestAPIDocsExamplesExecute` (`internal/docsverify/api_docs_test.go`) never
-  stubs `srv.UPC`, so the `POST /api/upc/search` docs example calls the live
-  Open Food Facts API and fails when it returns 503. Pre-existing defect from
-  the mcp-open-food-facts change, in an upstream-owned file, unrelated to this
-  change; all other commands exit 0. Handle in a follow-up (stub `srv.UPC` as
-  `upc_search_test.go` does).
+  Caveat (accepted 2026-12-30, fixed same day in a follow-up commit):
+  `go test ./...` was intermittently red because `TestAPIDocsExamplesExecute`
+  (`internal/docsverify/api_docs_test.go`) never stubbed `srv.UPC`, so the
+  `POST /api/upc/search` docs example called the live Open Food Facts API and
+  failed when it returned 503. Pre-existing defect from the mcp-open-food-facts
+  change, in an upstream-owned file, unrelated to this change. Fixed by
+  stubbing `srv.UPC` as `upc_search_test.go` does; the test is now
+  deterministic and offline.
 
 ## Workflow follow-up
 
