@@ -85,8 +85,9 @@ Once connected, you can talk to your inventory naturally:
 
 ## Available tools
 
-The server exposes 35 tools. Read tools cover products, categories, locations,
-stock items, the shopping list, and inventory summaries. Write tools create,
+The server exposes 37 tools. Read tools cover products, categories, locations,
+stock items, the shopping list, inventory summaries, and Open Food Facts
+lookup and search. Write tools create,
 update, and delete products, variants, barcodes, categories, locations, and
 stock items, and cover consuming and purchasing. Update tools change only the
 fields you provide; an explicit `null` clears a nullable field.

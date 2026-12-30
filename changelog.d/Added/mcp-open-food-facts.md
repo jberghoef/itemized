@@ -1,0 +1,1 @@
+- **Open Food Facts over MCP and REST search.** AI assistants can now look up barcodes (`lookup_barcode`) and search Open Food Facts by name (`search_open_food_facts`) before creating products. A new `POST /api/upc/search` REST endpoint offers the same text search for integrations.

@@ -333,6 +333,10 @@ func registerTools(server *mcp.Server, s *api.Server) {
 		Name:        "get_summary",
 		Description: "Get an inventory summary with counts of in-stock products, items due soon, overdue items, low stock, and shopping list size.",
 	}, d.getSummary)
+
+	// --- Open Food Facts tools (read-only) ---
+
+	registerOffTools(server, d)
 }
 
 // --- Helper functions ---

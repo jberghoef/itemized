@@ -309,6 +309,7 @@ func (s *Server) Handler() http.Handler {
 
 	// UPC & LLM
 	authed.HandleFunc("POST /api/upc/lookup", s.handleUPCLookup)
+	authed.HandleFunc("POST /api/upc/search", s.handleUPCSearch)
 	authed.HandleFunc("POST /api/upc/classify", s.handleUPCClassify)
 
 	// Printers & Label Templates (Admin-only)

@@ -521,6 +521,22 @@ GET /api/workflows/purchase/shortcuts?limit=8
 # expect-keys: products
 ```
 
+### UPC lookup and search
+
+`POST /api/upc/lookup` resolves a retail barcode across the Open Facts databases and returns `{found, result}` (or `{found: false}` with an optional `warning` when the upstream is unavailable). `POST /api/upc/search` searches Open Food Facts by free text:
+
+```http run
+POST /api/upc/search
+Content-Type: application/json
+
+{"query": "oat milk", "page": 1, "page_size": 10}
+
+# expect-status: 200
+# expect-keys: found, count, results
+```
+
+`query` is required and non-empty (HTTP `400` otherwise). `page` defaults to `1` (minimum `1`); `page_size` defaults to `20` and is clamped to `1`–`50`. The response is `{found, count, results}` where each result carries `barcode`, `title`, `description`, `measurement`, and `source` in the same shape as the barcode lookup, using the caller's household language for localized names. When the upstream is unreachable the endpoint returns HTTP `200` with `{found: false, warning}` rather than an error. In demo mode both endpoints share the same 5-per-minute rate limit (HTTP `429` when exceeded).
+
 ### Label printers and templates
 
 ```http run
