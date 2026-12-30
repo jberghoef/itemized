@@ -1,0 +1,57 @@
+{
+  "settings": {
+    "account": {
+      "ssoTitle": "Single Sign-on",
+      "ssoLinked": "Dieses Konto ist mit Single Sign-on verknüpft.",
+      "ssoNotLinked": "Dieses Konto ist nicht mit Single Sign-on verknüpft.",
+      "ssoLink": "Single Sign-on verknüpfen",
+      "ssoRelink": "Andere Identität verknüpfen",
+      "ssoLinkError": "Verknüpfung konnte nicht gestartet werden"
+    },
+    "tabs": {
+      "oauthClients": "OAuth-Clients"
+    },
+    "oauthClients": {
+      "title": "OAuth-Clients",
+      "description": "Verbinde claude.ai, Home Assistant oder Claude Code mit deinem MCP-Endpunkt.",
+      "adminTitle": "OAuth-Clients (alle Benutzer)",
+      "adminDescription": "Prüfe und widerrufe MCP-Clients, ohne Benutzerkonten zu löschen.",
+      "namePlaceholder": "Client-Name (z. B. Claude)",
+      "nameAriaLabel": "Name des OAuth-Clients",
+      "redirectsLabel": "Redirect-URIs (eine pro Zeile)",
+      "redirectsPlaceholder": "https://client.example.com/callback",
+      "redirectsAriaLabel": "OAuth-Redirect-URIs",
+      "presets": "Vorlagen:",
+      "claudeCodePort": "Claude-Code-Callback-Port",
+      "claudeCodeHint": "Claude Code verwendet",
+      "creating": "Wird erstellt...",
+      "create": "Client erstellen",
+      "validationError": "Gib einen Client-Namen und mindestens eine Redirect-URI ein.",
+      "created": "OAuth-Client \"{{name}}\" erstellt.",
+      "createError": "OAuth-Client konnte nicht erstellt werden",
+      "deleted": "OAuth-Client \"{{name}}\" gelöscht.",
+      "deleteError": "OAuth-Client konnte nicht gelöscht werden",
+      "secretWarning": "Kopiere Client-ID und Secret jetzt. Das Secret wird nur einmal angezeigt.",
+      "dismiss": "Schließen",
+      "clientId": "Client-ID",
+      "clientSecret": "Client-Secret",
+      "copy": "Kopieren",
+      "loadError": "OAuth-Clients konnten nicht geladen werden.",
+      "empty": "Noch keine OAuth-Clients.",
+      "deleteAriaLabel": "OAuth-Client {{name}} löschen",
+      "delete": "Löschen"
+    }
+  },
+  "oauthConsent": {
+    "title": "MCP-Zugriff autorisieren",
+    "subtitle": "Ein Client möchte eine Verbindung zu deinem itemized-Inventar herstellen.",
+    "loadError": "Diese Autorisierungsanfrage ist ungültig oder für dein Konto nicht verfügbar.",
+    "client": "Client",
+    "redirectHost": "Redirect-Host",
+    "signedInAs": "Angemeldet als",
+    "loopbackWarning": "Dieser Client verwendet eine Loopback-Weiterleitung auf diesem Gerät. Genehmige sie nur, wenn du die Verbindung selbst gestartet hast.",
+    "permissionNote": "Mit der Genehmigung erhält dieser Client über MCP Zugriff auf dein Inventar. Bei jeder Autorisierung ist eine Zustimmung erforderlich.",
+    "deny": "Ablehnen",
+    "approve": "Genehmigen"
+  }
+}

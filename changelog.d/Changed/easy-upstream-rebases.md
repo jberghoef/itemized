@@ -1,0 +1,1 @@
+- **Fork sync tooling and translation overlay.** Added `scripts/sync-upstream.sh`, a consent-gated upstream rebase entry point with FORK.md-driven conflict triage and rerere-assisted resolution, and moved the fork's translation keys into a `web/src/locales/fork/` overlay that is deep-merged at runtime, so upstream locale updates no longer conflict with fork strings.
