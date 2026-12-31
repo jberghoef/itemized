@@ -60,7 +60,7 @@ Drop each exception once upstream has it.
 
 ## Syncing with upstream
 
-Upstream base: v1.26.0 (8d6c84b5a2803e263b5a1ec388dfd24e7b53fc5b)
+Upstream base: v1.27.0 (3ca8f8026b651ca2db5bae7817ba73a4d076a59b)
 
 The `Upstream base` line above records the upstream state `main` contains. It is
 updated by `scripts/sync-upstream.sh` after each confirmed, completed rebase, and
