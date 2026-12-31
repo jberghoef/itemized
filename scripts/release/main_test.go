@@ -303,3 +303,30 @@ func TestCheckIgnoresForkMD(t *testing.T) {
 		t.Fatalf("runCheck must not compare against FORK.md, got: %v", err)
 	}
 }
+
+func TestPrepareSkipsLegacyHeadingsAboveTrackedBase(t *testing.T) {
+	dir := setupRepo(t)
+	// Pre-scheme fork releases used plain numbers above the upstream base.
+	legacy := strings.Replace(sampleChangelog, "## [1.2.4]",
+		"## [1.3.1](https://github.com/itemizedapp/itemized/compare/v1.2.4...v1.3.1) (2026-12-30)\n\n- pre-scheme fork release on a plain number\n\n## [1.2.4]", 1)
+	legacy = strings.Replace(legacy, "compare/v1.2.4...HEAD", "compare/v1.3.1...HEAD", 1)
+	mustWrite(t, filepath.Join(dir, "CHANGELOG.md"), legacy)
+	writeForkMD(t, dir, "1.2.4")
+	mustWrite(t, filepath.Join(dir, "changelog.d", "Changed", "x.md"), "- change\n")
+
+	// Legacy 1.3.1 sits above the tracked base 1.2.4 and must not block -fork.1.
+	if err := runPrepare(options{root: dir, version: "1.2.4-fork.1", date: "2026-12-31"}); err != nil {
+		t.Fatalf("runPrepare 1.2.4-fork.1 with legacy headings above the base failed: %v", err)
+	}
+	cl := mustRead(t, filepath.Join(dir, "CHANGELOG.md"))
+	if !strings.Contains(cl, "[1.2.4-fork.1]: https://github.com/itemizedapp/itemized/compare/v1.2.4...v1.2.4-fork.1") {
+		t.Errorf("compare link should use the previous release on the tracked base, got:\n%s", cl)
+	}
+
+	// Monotonicity still applies within the base line (checked before fragments load).
+	for _, rejected := range []string{"1.2.4", "1.2.4-fork.1"} {
+		if err := runPrepare(options{root: dir, version: rejected, date: "2027-01-01"}); err == nil {
+			t.Errorf("expected preparing %s after 1.2.4-fork.1 to fail", rejected)
+		}
+	}
+}

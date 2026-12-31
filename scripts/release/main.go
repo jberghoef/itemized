@@ -165,6 +165,7 @@ type changelogInfo struct {
 	repoURL       string
 	unreleasedIdx int
 	latestFinal   *semver
+	allFinal      []semver
 	openRCs       []semver
 }
 
@@ -191,9 +192,12 @@ func parseChangelog(content string) (*changelogInfo, error) {
 			}
 			if v.IsRC() {
 				info.openRCs = append(info.openRCs, v)
-			} else if info.latestFinal == nil {
-				vCopy := v
-				info.latestFinal = &vCopy
+			} else {
+				info.allFinal = append(info.allFinal, v)
+				if info.latestFinal == nil {
+					vCopy := v
+					info.latestFinal = &vCopy
+				}
 			}
 		}
 		if m := compareLinkRe.FindStringSubmatch(line); m != nil {
@@ -368,6 +372,20 @@ func runCheck(root string) error {
 	return nil
 }
 
+// latestOnBase returns the newest non-RC heading whose base is on or below the
+// tracked upstream base. Headings above it predate the fork-version-suffix
+// scheme (the fork released plain numbers while upstream was lower), so they
+// do not constrain the ordering of suffixed releases.
+func latestOnBase(info *changelogInfo, base semver) *semver {
+	for i := range info.allFinal {
+		if info.allFinal[i].Base().Compare(base) <= 0 {
+			v := info.allFinal[i]
+			return &v
+		}
+	}
+	return nil
+}
+
 func runPrepare(opts options) error {
 	if opts.version == "" {
 		return errors.New("VERSION is required (e.g. make release-prepare VERSION=1.2.5)")
@@ -402,8 +420,9 @@ func runPrepare(opts options) error {
 		return err
 	}
 
-	if target.Compare(*info.latestFinal) <= 0 {
-		return fmt.Errorf("target %s must be greater than latest release %s", target, info.latestFinal)
+	prev := latestOnBase(info, upBase)
+	if prev != nil && target.Compare(*prev) <= 0 {
+		return fmt.Errorf("target %s must be greater than latest release %s on the tracked base %s", target, prev, upBase)
 	}
 
 	// Enforce one open RC train at a time (OpenTodo rule).
@@ -428,7 +447,11 @@ func runPrepare(opts options) error {
 	}
 
 	newSection := renderReleaseSection(target, opts.date, frags)
-	updatedChangelog, err := updateChangelog(info, target, newSection)
+	prevFinal := info.latestFinal.String()
+	if prev != nil {
+		prevFinal = prev.String()
+	}
+	updatedChangelog, err := updateChangelog(info, target, newSection, prevFinal)
 	if err != nil {
 		return err
 	}
@@ -507,7 +530,7 @@ func renderReleaseSection(target semver, date string, frags *fragmentSet) string
 	return strings.TrimRight(b.String(), "\n") + "\n"
 }
 
-func updateChangelog(info *changelogInfo, target semver, newSection string) (string, error) {
+func updateChangelog(info *changelogInfo, target semver, newSection string, prevFinal string) (string, error) {
 	lines := strings.Split(info.content, "\n")
 
 	// If cutting a final release, strip any open RC sections and their compare links.
@@ -553,7 +576,6 @@ func updateChangelog(info *changelogInfo, target semver, newSection string) (str
 	merged = append(merged, after...)
 
 	// Update compare links at bottom.
-	prevFinal := info.latestFinal.String()
 	unreleasedFound := false
 	for i, line := range merged {
 		if !compareLinkRe.MatchString(line) {
