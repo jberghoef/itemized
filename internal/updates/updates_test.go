@@ -552,3 +552,73 @@ func TestCheckerVersionAwareStartupAndScheduling(t *testing.T) {
 		}
 	})
 }
+
+func TestForkSuffixedVersionNormalization(t *testing.T) {
+	// normalizeVersion strips fork suffixes but leaves plain and rc versions.
+	for _, c := range []struct{ raw, want string }{
+		{"1.18.0-fork.2", "1.18.0"},
+		{"v1.18.0-fork.2", "1.18.0"},
+		{"1.18.0-fork.2-rc.1", "1.18.0"},
+		{"1.18.0-rc.1", "1.18.0-rc.1"},
+		{"1.18.0", "1.18.0"},
+		{"dev", "dev"},
+	} {
+		if got := normalizeVersion(c.raw); got != c.want {
+			t.Errorf("normalizeVersion(%q) = %q, want %q", c.raw, got, c.want)
+		}
+	}
+
+	conn, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer conn.Close()
+
+	latest := "1.18.0"
+	var captured http.Header
+	var hits atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		captured = r.Header.Clone()
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"version":     latest,
+			"release_url": "https://github.com/itemizedapp/itemized/releases/tag/v" + latest,
+		})
+	}))
+	defer ts.Close()
+
+	ctx := context.Background()
+	c := NewChecker(conn, "1.18.0-fork.2", InstallMethodDocker, false)
+	c.Endpoint = ts.URL
+
+	// Same-base stable latest: no update surfaced, cache persists the base.
+	status, err := c.CheckNow(ctx)
+	if err != nil {
+		t.Fatalf("CheckNow: %v", err)
+	}
+	if status.CheckedVersion != "1.18.0" {
+		t.Fatalf("CheckedVersion = %q, want base 1.18.0", status.CheckedVersion)
+	}
+	if avail := c.AvailableUpdate(ctx); avail != nil {
+		t.Fatalf("expected no update for 1.18.0-fork.2 vs latest 1.18.0, got %+v", avail)
+	}
+	// The full suffixed version is still reported to the update worker.
+	if got := captured.Get("X-Itemized-Version"); got != "1.18.0-fork.2" {
+		t.Fatalf("X-Itemized-Version = %q, want full suffixed version", got)
+	}
+
+	// Fresh cache with the same suffixed version skips the startup check.
+	c.checkIfDue(ctx)
+	if hits.Load() != 1 {
+		t.Fatalf("expected fresh-cache skip, hits=%d", hits.Load())
+	}
+
+	// A newer upstream base is still surfaced.
+	latest = "1.19.0"
+	if _, err := c.CheckNow(ctx); err != nil {
+		t.Fatalf("CheckNow: %v", err)
+	}
+	if avail := c.AvailableUpdate(ctx); avail == nil || avail.LatestVersion != "1.19.0" {
+		t.Fatalf("expected available update 1.19.0, got %+v", avail)
+	}
+}

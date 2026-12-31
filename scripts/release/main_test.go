@@ -79,6 +79,11 @@ func mustWrite(t *testing.T, path, content string) {
 	}
 }
 
+func writeForkMD(t *testing.T, dir, base string) {
+	t.Helper()
+	mustWrite(t, filepath.Join(dir, "FORK.md"), "# FORK.md\n\nUpstream base: v"+base+" (abc123)\n")
+}
+
 func mustRead(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -90,6 +95,7 @@ func mustRead(t *testing.T, path string) string {
 
 func TestPrepareFinalReleaseAndLockfileSafety(t *testing.T) {
 	dir := setupRepo(t)
+	writeForkMD(t, dir, "1.2.5")
 
 	mustWrite(t, filepath.Join(dir, "changelog.d", "Added", "oidc-groups.md"),
 		"- **OIDC group mapping.** Map OIDC claims to household roles.\n  Upgrade note: Adds optional `OIDC_ADMIN_GROUP` environment variable.\n")
@@ -144,6 +150,7 @@ func TestPrepareFinalReleaseAndLockfileSafety(t *testing.T) {
 
 func TestReleaseCandidateLifecycle(t *testing.T) {
 	dir := setupRepo(t)
+	writeForkMD(t, dir, "1.3.0")
 	fragPath := filepath.Join(dir, "changelog.d", "Added", "bulk-edit.md")
 	mustWrite(t, fragPath, "- **Bulk expiration updates.** Edit multiple items at once.\n")
 
@@ -159,9 +166,11 @@ func TestReleaseCandidateLifecycle(t *testing.T) {
 		t.Fatalf("RC should not bump package.json, got %s", v)
 	}
 
-	// 2. Preparing unrelated 1.2.5 while 1.3.0-rc.1 is open must fail.
-	if err := runPrepare(options{root: dir, version: "1.2.5", date: "2026-12-01"}); err == nil {
-		t.Fatal("expected preparing 1.2.5 while 1.3.0-rc.1 is open to fail")
+	// 2. Re-preparing the already-open 1.3.0-rc.1 must fail (not greater than
+	// the existing candidate). A different base is already blocked by the
+	// FORK.md base check.
+	if err := runPrepare(options{root: dir, version: "1.3.0-rc.1", date: "2026-12-01"}); err == nil {
+		t.Fatal("expected re-preparing the open 1.3.0-rc.1 to fail")
 	}
 
 	// 3. Final 1.3.0 replaces 1.3.0-rc.1 and deletes fragments.
@@ -184,5 +193,113 @@ func TestRejectsHandEditedUnreleased(t *testing.T) {
 
 	if err := runCheck(dir); err == nil {
 		t.Fatal("expected runCheck to reject manual bullet under ## [Unreleased]")
+	}
+}
+
+func TestForkVersionGrammarAndOrdering(t *testing.T) {
+	for _, c := range []struct{ raw, want string }{
+		{"1.2.5", "1.2.5"},
+		{"v1.2.5-fork.1", "1.2.5-fork.1"},
+		{"1.2.5-rc.2", "1.2.5-rc.2"},
+		{"1.2.5-fork.1-rc.2", "1.2.5-fork.1-rc.2"},
+	} {
+		v, err := parseSemver(c.raw)
+		if err != nil {
+			t.Errorf("parseSemver(%q) failed: %v", c.raw, err)
+			continue
+		}
+		if v.String() != c.want {
+			t.Errorf("parseSemver(%q).String() = %q, want %q", c.raw, v.String(), c.want)
+		}
+	}
+	for _, bad := range []string{"1.2.5-fork.0", "1.2.5-fork", "1.2.5-fork.1-rc.0", "1.2.5-rc.1-fork.1"} {
+		if _, err := parseSemver(bad); err == nil {
+			t.Errorf("parseSemver(%q) should fail", bad)
+		}
+	}
+
+	// Fork-aware ordering: base numerically, then plain < -fork.N, rc below final.
+	pairs := [][2]string{
+		{"1.2.4", "1.2.5"},
+		{"1.2.5", "1.2.5-fork.1"},   // plain below fork on equal base (opposite of SemVer)
+		{"1.2.5-fork.1", "1.2.5-fork.2"},
+		{"1.2.5-fork.2", "1.2.6"},
+		{"1.2.5-fork.1-rc.1", "1.2.5-fork.1"}, // rc below its line's final
+		{"1.2.5-rc.1", "1.2.5"},
+	}
+	for _, p := range pairs {
+		a, errA := parseSemver(p[0])
+		b, errB := parseSemver(p[1])
+		if errA != nil || errB != nil {
+			t.Fatalf("parse failed for %q / %q: %v / %v", p[0], p[1], errA, errB)
+		}
+		if a.Compare(b) >= 0 {
+			t.Errorf("expected %s < %s under fork ordering", p[0], p[1])
+		}
+		if b.Compare(a) <= 0 {
+			t.Errorf("expected %s > %s under fork ordering", p[1], p[0])
+		}
+	}
+}
+
+func TestForkSuffixedRelease(t *testing.T) {
+	dir := setupRepo(t)
+	writeForkMD(t, dir, "1.2.5")
+	mustWrite(t, filepath.Join(dir, "changelog.d", "Changed", "fork-tooling.md"),
+		"- **Fork versioning.** Suffix fork releases on the upstream base.\n")
+
+	// 1.2.5-fork.1 over latest plain 1.2.4 succeeds.
+	if err := runPrepare(options{root: dir, version: "1.2.5-fork.1", date: "2026-12-01"}); err != nil {
+		t.Fatalf("runPrepare 1.2.5-fork.1 failed: %v", err)
+	}
+	cl := mustRead(t, filepath.Join(dir, "CHANGELOG.md"))
+	for _, want := range []string{
+		"## [1.2.5-fork.1] - 2026-12-01",
+		"[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.2.5-fork.1...HEAD",
+		"[1.2.5-fork.1]: https://github.com/itemizedapp/itemized/compare/v1.2.4...v1.2.5-fork.1",
+	} {
+		if !strings.Contains(cl, want) {
+			t.Errorf("CHANGELOG.md missing %q\ngot:\n%s", want, cl)
+		}
+	}
+	if v, _ := readJSONVersion(filepath.Join(dir, "web", "package.json"), []string{"version"}); v != "1.2.5-fork.1" {
+		t.Errorf("package.json version = %q, want 1.2.5-fork.1", v)
+	}
+
+	// runCheck passes once the TODO is replaced: the compare-link check uses
+	// the suffixed heading as latest.
+	mustWrite(t, filepath.Join(dir, "CHANGELOG.md"), strings.Replace(cl, todoPlaceholder, "Summary text.", 1))
+	if err := runCheck(dir); err != nil {
+		t.Fatalf("runCheck after suffixed release failed: %v", err)
+	}
+
+	// Rejected targets (monotonicity runs before fragment loading, so no
+	// fragments are needed for these):
+	for _, rejected := range []string{"1.2.5", "1.2.5-fork.1", "1.2.5-fork.1-rc.1"} {
+		if err := runPrepare(options{root: dir, version: rejected, date: "2026-12-02"}); err == nil {
+			t.Errorf("expected preparing %s after 1.2.5-fork.1 to fail", rejected)
+		}
+	}
+}
+
+func TestPrepareRejectsStaleBase(t *testing.T) {
+	dir := setupRepo(t)
+	writeForkMD(t, dir, "1.2.4") // stale: the target base is 1.2.5
+
+	err := runPrepare(options{root: dir, version: "1.2.5-fork.1", date: "2026-12-01"})
+	if err == nil {
+		t.Fatal("expected base mismatch to fail")
+	}
+	if !strings.Contains(err.Error(), "1.2.5") || !strings.Contains(err.Error(), "1.2.4") {
+		t.Errorf("error should name both bases, got: %v", err)
+	}
+}
+
+func TestCheckIgnoresForkMD(t *testing.T) {
+	dir := setupRepo(t)
+	writeForkMD(t, dir, "9.9.9") // stale base must not affect --check
+
+	if err := runCheck(dir); err != nil {
+		t.Fatalf("runCheck must not compare against FORK.md, got: %v", err)
 	}
 }

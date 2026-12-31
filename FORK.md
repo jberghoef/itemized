@@ -60,6 +60,13 @@ Drop each exception once upstream has it.
 
 ## Syncing with upstream
 
+Upstream base: v1.26.0 (8d6c84b5a2803e263b5a1ec388dfd24e7b53fc5b)
+
+The `Upstream base` line above records the upstream state `main` contains. It is
+updated by `scripts/sync-upstream.sh` after each confirmed, completed rebase, and
+`make release-prepare` requires the next release's version base to match it.
+This value is last-known: the first confirmed sync corrects it.
+
 `main` is upstream plus a product commit (the upstream pull request) and a
 fork-only commit, followed by any release commits.
 

@@ -83,8 +83,30 @@ print_regeneration_commands() {
   echo "  regenerate at the next release (make release-prepare), per repo rules"
 }
 
+# Rewrite the "Upstream base" line in file $1 to version $2 / commit $3.
+# Fails loudly when the line is missing.
+update_base_line() {
+  local file="$1" ver="$2" commit="$3"
+  grep -q '^Upstream base: ' "$file" || die "FORK.md has no 'Upstream base: ' line; add it before syncing"
+  sed -i "s|^Upstream base: .*|Upstream base: v$ver ($commit)|" "$file"
+}
+
+# Parse the root "version" field from a package.json on stdin (first match).
+pkg_version() {
+  grep -m1 '"version"' | sed -E 's/.*"version"[^"]*"([^"]+)".*/\1/'
+}
+
+# Upstream version + commit from the fetched upstream/main ref (local read, no
+# network). Prints "<version> <commit>".
+upstream_base_info() {
+  local ver
+  ver=$(git show upstream/main:web/package.json | pkg_version)
+  [[ $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "could not parse upstream version from web/package.json (got: '$ver')"
+  printf '%s %s\n' "$ver" "$(git rev-parse upstream/main)"
+}
+
 self_test() {
-  local fails=0 row report p
+  local fails=0 row report p tmp
   assert_contains() {
     local desc="$1" want="$2" got="$3"
     if [[ $got == *"$want"* ]]; then
@@ -119,6 +141,27 @@ self_test() {
   assert_contains "report shows the FORK.md row" "MCPHandler" "$report"
   assert_contains "report marks generated paths for regeneration" "regenerate after rebase" "$report"
   assert_contains "report flags unexpected paths" "UNEXPECTED" "$report"
+
+  # fork-version-suffix: upstream base line rewriting and version parsing.
+  tmp=$(mktemp)
+  printf '# FORK.md\n\nUpstream base: v1.0.0 (aaaa)\n' > "$tmp"
+  update_base_line "$tmp" "1.2.3" "bbbb"
+  assert_contains "base line rewritten" "Upstream base: v1.2.3 (bbbb)" "$(cat "$tmp")"
+  printf '# FORK.md\n' > "$tmp"
+  if ( update_base_line "$tmp" "1.2.3" "bbbb" ) 2>/dev/null; then
+    printf 'FAIL missing base line not detected\n'; fails=$((fails + 1))
+  else
+    printf 'ok   missing base line detected\n'
+  fi
+  rm -f "$tmp"
+
+  local got_ver
+  got_ver=$(printf '{\n  "name": "x",\n  "version": "1.2.3",\n  "packages": {\n    "node_modules/dep": {\n      "version": "9.9.9"\n    }\n  }\n}\n' | pkg_version)
+  if [[ $got_ver == "1.2.3" ]]; then
+    printf 'ok   pkg_version parses the root version (first match wins)\n'
+  else
+    printf 'FAIL pkg_version parsed %q, want 1.2.3\n' "$got_ver"; fails=$((fails + 1))
+  fi
 
   # Task 1.3 classification list.
   for p in "docs/assets/x.png" "web/public/help-assets/x.png" \
@@ -277,7 +320,23 @@ main() {
   git checkout -b "$branch" main
   echo "sync-upstream: created $branch from main; rebasing onto upstream/main"
 
-  rebase_loop
+  if rebase_loop; then
+    # Rebase completed: record the new upstream base in FORK.md on this branch.
+    # Capture before reading: a failing command substitution inside a herestring
+    # would not abort under set -e and would corrupt the base line.
+    local info ver commit
+    info=$(upstream_base_info)
+    read -r ver commit <<< "$info"
+    update_base_line "$FORK_MD" "$ver" "$commit"
+    if ! git diff --quiet -- FORK.md; then
+      git add FORK.md
+      git commit -q -m "docs: record upstream base v$ver in FORK.md"
+      echo "sync-upstream: FORK.md upstream base updated to v$ver"
+    fi
+  else
+    echo "sync-upstream: rebase needs manual resolution; the FORK.md upstream base is updated only after a completed rebase" >&2
+    return 1
+  fi
 }
 
 main "$@"

@@ -22,19 +22,21 @@ const (
 )
 
 var (
-	sectionOrder  = []string{"Security", "Added", "Changed", "Removed", "Fixed"}
-	semverRe      = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:-rc\.([1-9]\d*))?$`)
-	headingVerRe  = regexp.MustCompile(`^###?\s+\[?v?(\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?)\]?(?:\([^)]*\))?(?:\s|$)`)
-	compareLinkRe = regexp.MustCompile(`^\[Unreleased\]:\s+(\S+)/compare/v([^\s.]+(?:\.[^\s.]+)*)\.\.\.HEAD\s*$`)
-	rcLinkRe      = regexp.MustCompile(`^\[(\d+\.\d+\.\d+-rc\.[1-9]\d*)\]:\s+`)
-	upgradeNoteRe = regexp.MustCompile(`(?i)^\s*upgrade note:\s*(.+?)\s*$`)
-	issueVerRe    = regexp.MustCompile(`(placeholder:\s*v)(\d+\.\d+\.\d+)`)
+	sectionOrder    = []string{"Security", "Added", "Changed", "Removed", "Fixed"}
+	semverRe        = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:-fork\.([1-9]\d*))?(?:-rc\.([1-9]\d*))?$`)
+	headingVerRe    = regexp.MustCompile(`^###?\s+\[?v?(\d+\.\d+\.\d+(?:-fork\.[1-9]\d*)?(?:-rc\.[1-9]\d*)?)\]?(?:\([^)]*\))?(?:\s|$)`)
+	compareLinkRe   = regexp.MustCompile(`^\[Unreleased\]:\s+(\S+)/compare/v([^\s.]+(?:\.[^\s.]+)*)\.\.\.HEAD\s*$`)
+	rcLinkRe        = regexp.MustCompile(`^\[(\d+\.\d+\.\d+(?:-fork\.[1-9]\d*)?-rc\.[1-9]\d*)\]:\s+`)
+	upgradeNoteRe   = regexp.MustCompile(`(?i)^\s*upgrade note:\s*(.+?)\s*$`)
+	issueVerRe      = regexp.MustCompile(`(placeholder:\s*v)(\d+\.\d+\.\d+(?:-fork\.[1-9]\d*)?(?:-rc\.[1-9]\d*)?)`)
+	upstreamBaseRe  = regexp.MustCompile(`(?m)^Upstream base:\s*v?(\d+\.\d+\.\d+)`)
 )
 
 type semver struct {
 	Major int
 	Minor int
 	Patch int
+	Fork  int // 0 means no fork suffix; N means -fork.N
 	RC    int // 0 means final release
 }
 
@@ -42,22 +44,29 @@ func parseSemver(raw string) (semver, error) {
 	s := strings.TrimPrefix(strings.TrimSpace(raw), "v")
 	m := semverRe.FindStringSubmatch(s)
 	if m == nil {
-		return semver{}, fmt.Errorf("invalid version %q: expected X.Y.Z or X.Y.Z-rc.N", raw)
+		return semver{}, fmt.Errorf("invalid version %q: expected X.Y.Z, X.Y.Z-fork.N, X.Y.Z-rc.N or X.Y.Z-fork.N-rc.M", raw)
 	}
 	maj, _ := strconv.Atoi(m[1])
 	min, _ := strconv.Atoi(m[2])
 	pat, _ := strconv.Atoi(m[3])
-	rc := 0
+	fork := 0
 	if m[4] != "" {
-		rc, _ = strconv.Atoi(m[4])
+		fork, _ = strconv.Atoi(m[4])
 	}
-	return semver{Major: maj, Minor: min, Patch: pat, RC: rc}, nil
+	rc := 0
+	if m[5] != "" {
+		rc, _ = strconv.Atoi(m[5])
+	}
+	return semver{Major: maj, Minor: min, Patch: pat, Fork: fork, RC: rc}, nil
 }
 
 func (v semver) String() string {
 	base := fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
+	if v.Fork > 0 {
+		base += fmt.Sprintf("-fork.%d", v.Fork)
+	}
 	if v.RC > 0 {
-		return fmt.Sprintf("%s-rc.%d", base, v.RC)
+		base += fmt.Sprintf("-rc.%d", v.RC)
 	}
 	return base
 }
@@ -79,6 +88,11 @@ func (v semver) Compare(o semver) int {
 	}
 	if v.Patch != o.Patch {
 		return cmpInt(v.Patch, o.Patch)
+	}
+	// Fork-aware ordering (not SemVer precedence): on equal base the plain
+	// version ranks lowest, then -fork.1 < -fork.2 < ...
+	if v.Fork != o.Fork {
+		return cmpInt(v.Fork, o.Fork)
 	}
 	switch {
 	case v.RC == o.RC:
@@ -102,6 +116,19 @@ func cmpInt(a, b int) int {
 	return 0
 }
 
+// readUpstreamBase parses the "Upstream base: vX.Y.Z (<commit>)" line in FORK.md.
+func readUpstreamBase(root string) (semver, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "FORK.md"))
+	if err != nil {
+		return semver{}, fmt.Errorf("reading FORK.md for the upstream base: %w", err)
+	}
+	m := upstreamBaseRe.FindStringSubmatch(string(raw))
+	if m == nil {
+		return semver{}, errors.New("FORK.md has no 'Upstream base: vX.Y.Z (<commit>)' line; add it under \"Syncing with upstream\"")
+	}
+	return parseSemver(m[1])
+}
+
 type options struct {
 	root    string
 	version string
@@ -112,7 +139,7 @@ type options struct {
 func main() {
 	var opts options
 	flag.StringVar(&opts.root, "root", ".", "repository root directory")
-	flag.StringVar(&opts.version, "version", "", "target version (X.Y.Z or X.Y.Z-rc.N)")
+	flag.StringVar(&opts.version, "version", "", "target version (X.Y.Z, X.Y.Z-fork.N, X.Y.Z-rc.N or X.Y.Z-fork.N-rc.M)")
 	flag.StringVar(&opts.date, "date", time.Now().Format("2006-01-02"), "release date (YYYY-MM-DD)")
 	flag.BoolVar(&opts.check, "check", false, "validate CHANGELOG.md, changelog.d/, and package versions without modifying files")
 	flag.Parse()
@@ -352,6 +379,17 @@ func runPrepare(opts options) error {
 	target, err := parseSemver(opts.version)
 	if err != nil {
 		return err
+	}
+
+	// The target base must match the upstream base tracked in FORK.md; a sync
+	// (scripts/sync-upstream.sh) moves that line. --check deliberately does not
+	// compare against FORK.md, so main stays green between sync and release.
+	upBase, err := readUpstreamBase(opts.root)
+	if err != nil {
+		return err
+	}
+	if target.Base() != upBase {
+		return fmt.Errorf("target base %s does not match the tracked upstream base %s in FORK.md; run scripts/sync-upstream.sh to sync first", target.Base(), upBase)
 	}
 
 	changelogPath := filepath.Join(opts.root, "CHANGELOG.md")

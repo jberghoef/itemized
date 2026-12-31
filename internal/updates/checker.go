@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -101,12 +102,17 @@ func (c *Checker) httpClient() *http.Client {
 	return &http.Client{Timeout: c.requestTimeout()}
 }
 
+// forkSuffixRe matches a trailing fork suffix (-fork.N, optionally with
+// -rc.M). Fork releases compare and cache by their upstream base so a fork
+// release is never treated as older than the stable release of that base.
+var forkSuffixRe = regexp.MustCompile(`-fork\.\d+(?:-rc\.\d+)?$`)
+
 func normalizeVersion(raw string) string {
 	s := strings.TrimSpace(raw)
 	if strings.HasPrefix(s, "v") || strings.HasPrefix(s, "V") {
 		s = s[1:]
 	}
-	return s
+	return forkSuffixRe.ReplaceAllString(s, "")
 }
 
 func (c *Checker) isDevVersion() bool {
@@ -146,7 +152,7 @@ func (c *Checker) AvailableUpdate(ctx context.Context) *UpdateAvailable {
 		return nil
 	}
 	cached := c.CachedStatus(ctx)
-	if !IsNewerStable(c.AppVersion, cached.LatestVersion) {
+	if !IsNewerStable(normalizeVersion(c.AppVersion), cached.LatestVersion) {
 		return nil
 	}
 	return &UpdateAvailable{
