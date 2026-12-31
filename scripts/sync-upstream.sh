@@ -11,7 +11,8 @@ REPO_ROOT="$(dirname "$SCRIPT_DIR")"
 FORK_MD="$REPO_ROOT/FORK.md"
 # Triage reads this snapshot of main's FORK.md: mid-rebase the working tree can
 # predate FORK.md (early replayed commits), so the checked-out copy may be absent.
-TRIAGE_FORK_MD="$REPO_ROOT/.git/fork-md-triage-snapshot"
+# --absolute-git-dir: in a linked worktree .git is a file, not a directory.
+TRIAGE_FORK_MD="$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)/fork-md-triage-snapshot"
 
 # Generated/binary artifacts: never hand-merge; resolve to the fork side
 # (--theirs during rebase) and regenerate after the rebase.
