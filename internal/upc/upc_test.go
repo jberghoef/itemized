@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -88,6 +89,50 @@ func TestOpenFoodFactsLookup(t *testing.T) {
 
 	if _, err := client.Lookup(context.Background(), "999999999999"); err == nil {
 		t.Fatalf("expected error on 500")
+	}
+}
+
+// TestLookupBoundedByLookupTimeout pins the worst-case latency split: lookups
+// carry their own short deadline (attempts plus retry pause), searches rely on
+// the longer requestTimeout of the HTTP client and get no extra deadline.
+func TestLookupBoundedByLookupTimeout(t *testing.T) {
+	var lookupDeadline time.Time
+	var lookupHasDeadline bool
+	lookupClient := &Client{
+		BaseURL: "https://off.test",
+		HTTPClient: &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				lookupDeadline, lookupHasDeadline = r.Context().Deadline()
+				return productResponse("food"), nil
+			}),
+		},
+	}
+	start := time.Now()
+	if _, err := lookupClient.Lookup(context.Background(), "012345678905"); err != nil {
+		t.Fatalf("Lookup failed: %v", err)
+	}
+	if !lookupHasDeadline {
+		t.Fatal("lookup request context must carry a deadline")
+	}
+	if d := lookupDeadline.Sub(start); d < lookupTimeout-time.Second || d > lookupTimeout+time.Second {
+		t.Fatalf("lookup deadline is %s from start, want about %s", d, lookupTimeout)
+	}
+
+	var searchHasDeadline bool
+	searchClient := &Client{
+		BaseURL: "https://off.test",
+		HTTPClient: &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				_, searchHasDeadline = r.Context().Deadline()
+				return searchJSONResponse(`{"count": 0, "products": []}`), nil
+			}),
+		},
+	}
+	if _, err := searchClient.Search(context.Background(), "cashews", 1, 10); err != nil {
+		t.Fatalf("Search failed: %v", err)
+	}
+	if searchHasDeadline {
+		t.Fatal("search must not get the shorter lookup deadline")
 	}
 }
 

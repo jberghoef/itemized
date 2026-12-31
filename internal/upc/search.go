@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
-	"time"
 )
 
 // searchFields is the fixed field projection requested from the Open Food
@@ -76,35 +74,15 @@ func (c *Client) SearchWithLanguage(ctx context.Context, query string, page, pag
 		return res, nil
 	}
 
-	base := strings.TrimRight(c.BaseURL, "/")
-	if base == "" {
-		base = DefaultOpenFoodFactsURL
-	}
 	endpoint := fmt.Sprintf("%s/cgi/search.pl?action=process&json=1&search_terms=%s&fields=%s&page=%d&page_size=%d",
-		base, url.QueryEscape(query), url.QueryEscape(searchFields), page, pageSize)
+		c.baseURL(), url.QueryEscape(query), url.QueryEscape(searchFields), page, pageSize)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", c.userAgent())
-
-	httpClient := c.HTTPClient
-	if httpClient == nil {
-		httpClient = &http.Client{
-			Timeout:       8 * time.Second,
-			CheckRedirect: checkRedirect(base),
-		}
-	}
-	resp, err := httpClient.Do(req)
+	resp, err := c.doGet(ctx, endpoint)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusTooManyRequests {
-		return nil, fmt.Errorf("%w: %s", ErrRateLimited, resp.Status)
-	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("openfoodfacts returned %s", resp.Status)
 	}

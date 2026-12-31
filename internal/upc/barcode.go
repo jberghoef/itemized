@@ -33,6 +33,29 @@ func ValidateBarcode(s string) error {
 	return nil
 }
 
+// IsInStoreBarcode reports whether s is a shop-assigned in-store barcode
+// rather than a GS1-assigned one: 13-digit codes starting with 20-29 and
+// 12-digit UPC-A codes starting with 2 (used e.g. on weighed products). The
+// same code can mean a different product in every shop, so Open Food Facts
+// cannot resolve it. Non-digit input is never in-store; callers that need the
+// check digit verified use ValidateBarcode first, so a code with an invalid
+// check digit stays an "invalid barcode".
+func IsInStoreBarcode(s string) bool {
+	s = strings.TrimSpace(s)
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	switch len(s) {
+	case 13:
+		return s[0] == '2' && s[1] >= '0' && s[1] <= '9'
+	case 12:
+		return s[0] == '2'
+	}
+	return false
+}
+
 // validCheckDigit verifies the GS1 modulo-10 check digit: starting from the
 // rightmost data digit, weights alternate 3, 1, 3, ... and the check digit
 // makes the weighted sum a multiple of 10.

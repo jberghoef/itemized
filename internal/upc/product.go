@@ -94,8 +94,9 @@ func stripLangPrefixes(s string) string {
 }
 
 // quantityUnits maps lowercase Open Food Facts quantity units to the units
-// create_product and create_variant accept (see domain.Valid*Units). Units
-// with no mapping are left empty rather than guessed.
+// create_product and create_variant accept (see domain.Valid*Units). "x" and
+// "st" are count markers ("15 x", "15 st"), not units, but they clearly mean
+// a piece count. Units with no mapping are left empty rather than guessed.
 var quantityUnits = map[string]string{
 	"mg": "mg", "g": "g", "gram": "g", "grams": "g",
 	"kg": "kg",
@@ -103,14 +104,17 @@ var quantityUnits = map[string]string{
 	"lb": "lb", "lbs": "lb", "pound": "lb", "pounds": "lb",
 	"ml": "ml",
 	"l":  "l", "liter": "l", "litre": "l", "ltr": "l",
-	"ct": "ct", "piece": "ct", "pieces": "ct", "pcs": "ct", "stuk": "ct", "stuks": "ct",
+	"ct": "ct", "piece": "ct", "pieces": "ct", "pcs": "ct", "stuk": "ct", "stuks": "ct", "st": "ct", "x": "ct",
 }
 
 // parseQuantity splits an Open Food Facts quantity string ("400 g e",
-// "390unknown", "1.5 L") into a numeric value and a unit accepted by
-// create_product/create_variant. The unit is empty when unknown. A value is
-// only returned when the remainder is a plain unit: multipack strings like
-// "6 x 330 ml" yield no value rather than a misleading one.
+// "390unknown", "1.5 L", "15 x") into a numeric value and a unit accepted by
+// create_product/create_variant. The unit is empty when unknown. Count
+// markers ("15 x", "15 stuks", "15 st", "15 pieces") map to "ct"; for a
+// count, create_product/create_variant take count_value/count_unit. A value
+// is only returned when the remainder is a plain unit or count marker:
+// multipack strings like "6 x 330 ml" contain a second number and yield no
+// value rather than a misleading one.
 func parseQuantity(raw string) (value *float64, unit string) {
 	s := strings.TrimSpace(raw)
 	if s == "" {

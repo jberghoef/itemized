@@ -30,7 +30,7 @@ func newCountingClient(t *testing.T, handler roundTripFunc) (*Client, *int) {
 func errorResponse(status int) *http.Response {
 	return &http.Response{
 		StatusCode: status,
-		Status:     "error",
+		Status:     fmt.Sprintf("%d %s", status, http.StatusText(status)),
 		Body:       io.NopCloser(strings.NewReader(`error`)),
 	}
 }
@@ -108,8 +108,10 @@ func TestLookupNeverCachesFailures(t *testing.T) {
 			t.Fatalf("lookup %d: expected error", i)
 		}
 	}
-	if *calls != 2 {
-		t.Fatalf("expected failures not to be cached, got %d calls", *calls)
+	// Each failed lookup makes maxAttempts transport calls (one retry) and
+	// is still not cached, so the second lookup hits upstream again.
+	if *calls != 2*maxAttempts {
+		t.Fatalf("expected failures not to be cached (%d attempts per lookup), got %d calls", maxAttempts, *calls)
 	}
 }
 

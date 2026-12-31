@@ -42,9 +42,81 @@ func setupOFFTestServer(t *testing.T, upcHandler http.Handler) (*api.Server, *au
 	return srv, user
 }
 
+// Recorded Open Food Facts /api/v2/product responses (fields trimmed to what
+// the client reads), captured 2026-12-31 from world.openfoodfacts.org.
+const offColaProduct = `{
+	"status": 1,
+	"product": {
+		"code": "0049000006346",
+		"product_name": "Coca cola can cokes LG",
+		"product_name_en": "Coca cola can cokes LG",
+		"brands": "Coca-Cola",
+		"quantity": "355g",
+		"categories": "Colas, Sweetened beverages",
+		"product_type": "food"
+	}
+}`
+
+const offNutella350Product = `{
+	"status": 1,
+	"product": {
+		"code": "80177173",
+		"product_name": "Nutella",
+		"product_name_en": "Nutella",
+		"brands": "Ferrero",
+		"quantity": "350 g",
+		"categories": "en:Cocoa and hazelnuts spreads, en:Hazelnut spread with cocoa",
+		"product_type": "food"
+	}
+}`
+
+const offAhMilkProduct = `{
+	"status": 1,
+	"product": {
+		"code": "8710400003601",
+		"product_name": "Verse Halfvolle Melk",
+		"product_name_en": "AH Halfvolle melk",
+		"product_name_nl": "Verse Halfvolle Melk",
+		"brands": "Albert Heijn",
+		"quantity": "1 l",
+		"categories": "Halfvolle melken, en:Halfvolle melk, en:Melk, en:Zuivel, en:eieren",
+		"product_type": "food"
+	}
+}`
+
+const offEggsProduct = `{
+	"status": 1,
+	"product": {
+		"code": "8718796106081",
+		"product_name": "Vrije uitloop eieren M",
+		"product_name_en": "Ah eggs uitloop",
+		"product_name_nl": "Vrije uitloop eieren M",
+		"brands": "Albert Heijn",
+		"quantity": "15 x",
+		"categories": "Kippeneieren, Verse eieren",
+		"product_type": "food"
+	}
+}`
+
+const offHagelslagProduct = `{
+	"status": 1,
+	"product": {
+		"code": "8710496979125",
+		"product_name": "Chocoladehagel puur",
+		"product_name_en": "Chocoladehagel puur",
+		"product_name_nl": "Chocoladehagel puur",
+		"brands": "De Ruijter",
+		"generic_name": "Hagelslag",
+		"generic_name_nl": "Hagelslag",
+		"quantity": "390unknown",
+		"product_type": "food"
+	}
+}`
+
 func offLookupHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if strings.Contains(r.URL.Path, "012345678905") {
+	switch {
+	case strings.Contains(r.URL.Path, "012345678905"):
 		_, _ = w.Write([]byte(`{
 			"status": 1,
 			"product": {
@@ -55,9 +127,19 @@ func offLookupHandler(w http.ResponseWriter, r *http.Request) {
 				"product_type": "food"
 			}
 		}`))
-		return
+	case strings.Contains(r.URL.Path, "049000006346"):
+		_, _ = w.Write([]byte(offColaProduct))
+	case strings.Contains(r.URL.Path, "80177173"):
+		_, _ = w.Write([]byte(offNutella350Product))
+	case strings.Contains(r.URL.Path, "8710400003601"):
+		_, _ = w.Write([]byte(offAhMilkProduct))
+	case strings.Contains(r.URL.Path, "8718796106081"):
+		_, _ = w.Write([]byte(offEggsProduct))
+	case strings.Contains(r.URL.Path, "8710496979125"):
+		_, _ = w.Write([]byte(offHagelslagProduct))
+	default:
+		_, _ = w.Write([]byte(`{"status":0}`))
 	}
-	_, _ = w.Write([]byte(`{"status":0}`))
 }
 
 func offSearchHandler(w http.ResponseWriter, r *http.Request) {
@@ -190,6 +272,123 @@ func TestLookupBarcodeToolInvalidBarcode(t *testing.T) {
 	}
 }
 
+func TestLookupBarcodeToolInStoreBarcode(t *testing.T) {
+	requests := 0
+	srv, user := setupOFFTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		offMuxHandler(w, r)
+	}))
+	d := &toolDeps{server: srv}
+	ctx := authCtx(user)
+
+	// Shop-assigned codes: 13-digit starting with 20-29, 12-digit starting
+	// with 2. No request to OFF may be made for these.
+	for _, barcode := range []string{"2000000000008", "2900000000001", "201234567899"} {
+		_, out, err := d.lookupBarcode(ctx, nil, lookupBarcodeInput{Barcode: barcode})
+		if err != nil {
+			t.Fatalf("in-store barcode %q should be a result, not a tool error: %v", barcode, err)
+		}
+		resp := out.(*offLookupOutput)
+		if resp.Found || !resp.InStoreBarcode || resp.InvalidBarcode || resp.Barcode != barcode || resp.Reason == "" {
+			t.Fatalf("barcode %q: expected in_store_barcode result, got %+v", barcode, resp)
+		}
+	}
+	if requests != 0 {
+		t.Fatalf("in-store barcodes must not trigger an OFF request, got %d requests", requests)
+	}
+
+	// An invalid check digit in the in-store range stays invalid_barcode.
+	_, out, err := d.lookupBarcode(ctx, nil, lookupBarcodeInput{Barcode: "2000000000001"})
+	if err != nil {
+		t.Fatalf("lookupBarcode 2000000000001: %v", err)
+	}
+	resp := out.(*offLookupOutput)
+	if !resp.InvalidBarcode || resp.InStoreBarcode || resp.Found {
+		t.Fatalf("2000000000001 has a bad check digit: expected invalid_barcode only, got %+v", resp)
+	}
+	if requests != 0 {
+		t.Fatalf("invalid barcodes must not trigger an OFF request, got %d requests", requests)
+	}
+}
+
+func TestLookupBarcodeToolRecordedProducts(t *testing.T) {
+	srv, user := setupOFFTestServer(t, http.HandlerFunc(offMuxHandler))
+	d := &toolDeps{server: srv}
+	ctx := authCtx(user)
+
+	cases := map[string]string{
+		"049000006346":  "Coca-Cola Coca cola can cokes LG",
+		"80177173":      "Ferrero Nutella",
+		"8710400003601": "Albert Heijn Verse Halfvolle Melk",
+	}
+	for barcode, wantTitle := range cases {
+		_, out, err := d.lookupBarcode(ctx, nil, lookupBarcodeInput{Barcode: barcode})
+		if err != nil {
+			t.Fatalf("lookupBarcode %s: %v", barcode, err)
+		}
+		resp := out.(*offLookupOutput)
+		if !resp.Found || resp.InvalidBarcode || resp.InStoreBarcode {
+			t.Fatalf("barcode %s: expected a found product, got %+v", barcode, resp)
+		}
+		var result upc.LookupResult
+		if err := json.Unmarshal(resp.Result, &result); err != nil {
+			t.Fatalf("unmarshal result for %s: %v", barcode, err)
+		}
+		if result.Barcode != barcode || result.Title != wantTitle {
+			t.Errorf("barcode %s: got barcode=%q title=%q, want %q", barcode, result.Barcode, result.Title, wantTitle)
+		}
+	}
+}
+
+func TestLookupBarcodeToolEggsCountUnit(t *testing.T) {
+	srv, user := setupOFFTestServer(t, http.HandlerFunc(offMuxHandler))
+	d := &toolDeps{server: srv}
+	ctx := authCtx(user)
+
+	_, out, err := d.lookupBarcode(ctx, nil, lookupBarcodeInput{Barcode: "8718796106081"})
+	if err != nil {
+		t.Fatalf("lookupBarcode 8718796106081: %v", err)
+	}
+	resp := out.(*offLookupOutput)
+	if !resp.Found {
+		t.Fatalf("expected found=true, got %+v", resp)
+	}
+	var result upc.LookupResult
+	if err := json.Unmarshal(resp.Result, &result); err != nil {
+		t.Fatalf("unmarshal result: %v", err)
+	}
+	if result.QuantityValue == nil || *result.QuantityValue != 15 {
+		t.Fatalf("quantity_value = %v, want 15", result.QuantityValue)
+	}
+	if result.QuantityUnit != "ct" {
+		t.Fatalf("quantity_unit = %q, want %q for measurement %q", result.QuantityUnit, "ct", result.Measurement)
+	}
+	if result.Measurement != "15 x" {
+		t.Fatalf("measurement = %q, want raw %q", result.Measurement, "15 x")
+	}
+}
+
+func TestLookupBarcodeToolHagelslagNoUnit(t *testing.T) {
+	srv, user := setupOFFTestServer(t, http.HandlerFunc(offMuxHandler))
+	d := &toolDeps{server: srv}
+	ctx := authCtx(user)
+
+	_, out, err := d.lookupBarcode(ctx, nil, lookupBarcodeInput{Barcode: "8710496979125"})
+	if err != nil {
+		t.Fatalf("lookupBarcode 8710496979125: %v", err)
+	}
+	var result upc.LookupResult
+	if err := json.Unmarshal(out.(*offLookupOutput).Result, &result); err != nil {
+		t.Fatalf("unmarshal result: %v", err)
+	}
+	if result.QuantityValue == nil || *result.QuantityValue != 390 {
+		t.Fatalf("quantity_value = %v, want 390", result.QuantityValue)
+	}
+	if result.QuantityUnit != "" {
+		t.Fatalf("quantity_unit = %q, want empty for %q", result.QuantityUnit, result.Measurement)
+	}
+}
+
 func TestSearchOpenFoodFactsToolFound(t *testing.T) {
 	srv, user := setupOFFTestServer(t, http.HandlerFunc(offMuxHandler))
 	d := &toolDeps{server: srv}
@@ -259,7 +458,9 @@ func TestSearchOpenFoodFactsToolEmptyQuery(t *testing.T) {
 }
 
 func TestSearchOpenFoodFactsToolOutageIsError(t *testing.T) {
+	requests := 0
 	srv, user := setupOFFTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	d := &toolDeps{server: srv}
@@ -271,6 +472,95 @@ func TestSearchOpenFoodFactsToolOutageIsError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "trying again") {
 		t.Fatalf("error should say whether retrying makes sense, got %v", err)
+	}
+	// Two failures in a row: the server error is retried exactly once.
+	if requests != 2 {
+		t.Fatalf("expected 2 upstream attempts (one retry) after repeated 500s, got %d", requests)
+	}
+}
+
+func TestSearchOpenFoodFactsToolRetriesOnceOnServerError(t *testing.T) {
+	requests := 0
+	srv, user := setupOFFTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if requests == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		offMuxHandler(w, r)
+	}))
+	d := &toolDeps{server: srv}
+	ctx := authCtx(user)
+
+	_, out, err := d.searchOpenFoodFacts(ctx, nil, searchOpenFoodFactsInput{Query: "cashews"})
+	if err != nil {
+		t.Fatalf("search should succeed after one retry, got error %v", err)
+	}
+	resp := out.(*offSearchOutput)
+	if !resp.Found || len(resp.Results) != 2 {
+		t.Fatalf("unexpected result after retry: %+v", resp)
+	}
+	if requests != 2 {
+		t.Fatalf("expected 2 upstream attempts (one retry), got %d", requests)
+	}
+}
+
+func TestSearchOpenFoodFactsToolRateLimitIsNotRetried(t *testing.T) {
+	requests := 0
+	srv, user := setupOFFTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	d := &toolDeps{server: srv}
+	ctx := authCtx(user)
+
+	_, _, err := d.searchOpenFoodFacts(ctx, nil, searchOpenFoodFactsInput{Query: "cashews"})
+	if err == nil || !strings.Contains(err.Error(), "wait about a minute") {
+		t.Fatalf("expected rate-limit tool error with retry hint, got %v", err)
+	}
+	if requests != 1 {
+		t.Fatalf("a rate-limited request must not be retried, got %d upstream requests", requests)
+	}
+}
+
+func TestSearchOpenFoodFactsToolStripsInStoreBarcodes(t *testing.T) {
+	srv, user := setupOFFTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"count": 2,
+			"products": [
+				{"code": "2000000000008", "product_name": "Pecorino biologico", "product_type": "food"},
+				{"code": "012345678905", "product_name": "Whole Cashews", "brands": "Planters", "quantity": "16 oz", "product_type": "food"}
+			]
+		}`))
+	}))
+	d := &toolDeps{server: srv}
+	ctx := authCtx(user)
+
+	_, out, err := d.searchOpenFoodFacts(ctx, nil, searchOpenFoodFactsInput{Query: "pecorino"})
+	if err != nil {
+		t.Fatalf("searchOpenFoodFacts: %v", err)
+	}
+	resp := out.(*offSearchOutput)
+	if !resp.Found || len(resp.Results) != 2 {
+		t.Fatalf("in-store-coded product must be kept, got %+v", resp)
+	}
+	var first upc.LookupResult
+	if err := json.Unmarshal(resp.Results[0], &first); err != nil {
+		t.Fatalf("unmarshal first result: %v", err)
+	}
+	if first.Barcode != "" {
+		t.Fatalf("in-store barcode must be left out of the result, got %q", first.Barcode)
+	}
+	if first.Title != "Pecorino biologico" {
+		t.Fatalf("product must be kept, got title %q", first.Title)
+	}
+	var second upc.LookupResult
+	if err := json.Unmarshal(resp.Results[1], &second); err != nil {
+		t.Fatalf("unmarshal second result: %v", err)
+	}
+	if second.Barcode != "012345678905" {
+		t.Fatalf("regular barcode must be kept, got %q", second.Barcode)
 	}
 }
 

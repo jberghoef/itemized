@@ -16,6 +16,26 @@ import (
 
 const DefaultOpenFoodFactsURL = "https://world.openfoodfacts.org"
 
+// requestTimeout bounds a single Open Food Facts attempt. Measured
+// /cgi/search.pl responses occasionally run past 12s when OFF is slow, which
+// the previous 8s timeout cut off; 15s gives those room while keeping one
+// tool call within what a voice assistant tolerates.
+const requestTimeout = 15 * time.Second
+
+// lookupTimeout bounds the whole lookup (both attempts and the retry pause):
+// product lookups answer in well under a second, so keep their worst case at
+// the old 8s instead of the longer search timeout.
+const lookupTimeout = 8 * time.Second
+
+// retryPause is the short wait before the single retry of a failed attempt.
+const retryPause = time.Second
+
+// maxAttempts is one try plus one retry for server errors and timeouts. A
+// 429 rate limit is never retried. Every attempt, including the retry,
+// counts towards Open Food Facts' per-minute limits (about 15 lookups and
+// 10 searches per IP).
+const maxAttempts = 2
+
 // DefaultUserAgent identifies the app to Open Food Facts, as its API etiquette
 // asks; cmd/itemized overrides it with the build version.
 const DefaultUserAgent = "Itemized (self-hosted inventory; https://github.com/jberghoef/itemized)"
@@ -66,11 +86,78 @@ func NewClient() *Client {
 	return &Client{
 		BaseURL: DefaultOpenFoodFactsURL,
 		HTTPClient: &http.Client{
-			Timeout:       8 * time.Second,
+			Timeout:       requestTimeout,
 			CheckRedirect: checkRedirect(DefaultOpenFoodFactsURL),
 		},
 		cache: newResponseCache(),
 	}
+}
+
+// baseURL is the configured OFF base URL with a trailing slash removed,
+// falling back to the default.
+func (c *Client) baseURL() string {
+	base := strings.TrimRight(c.BaseURL, "/")
+	if base == "" {
+		base = DefaultOpenFoodFactsURL
+	}
+	return base
+}
+
+// httpClient returns the client's HTTP client, or a default one (used when a
+// test builds the Client via struct literal without one).
+func (c *Client) httpClient() *http.Client {
+	if c.HTTPClient != nil {
+		return c.HTTPClient
+	}
+	return &http.Client{
+		Timeout:       requestTimeout,
+		CheckRedirect: checkRedirect(c.baseURL()),
+	}
+}
+
+// doGet performs a GET against Open Food Facts, retrying once after
+// retryPause when an attempt fails with a transport error (including a
+// timeout) or a 5xx status. A 429 is never retried and returns an error
+// wrapping ErrRateLimited; 2xx, 404 and other 4xx responses are final and
+// returned with the body still open for the caller to close and interpret.
+// Returned errors carry the status code and attempt duration so callers can
+// log them.
+func (c *Client) doGet(ctx context.Context, endpoint string) (*http.Response, error) {
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", c.userAgent())
+		start := time.Now()
+		resp, err := c.httpClient().Do(req)
+		dur := time.Since(start).Round(time.Millisecond)
+		if err != nil {
+			lastErr = fmt.Errorf("openfoodfacts %s failed after %s: %w", req.URL.Path, dur, err)
+		} else {
+			switch {
+			case resp.StatusCode == http.StatusTooManyRequests:
+				resp.Body.Close()
+				return nil, fmt.Errorf("%w: %s after %s", ErrRateLimited, resp.Status, dur)
+			case resp.StatusCode >= 500:
+				lastErr = fmt.Errorf("openfoodfacts returned %s after %s", resp.Status, dur)
+				resp.Body.Close()
+			default:
+				return resp, nil
+			}
+		}
+		if attempt < maxAttempts {
+			timer := time.NewTimer(retryPause)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, lastErr
+			case <-timer.C:
+			}
+		}
+	}
+	return nil, lastErr
 }
 
 func (c *Client) userAgent() string {
@@ -188,26 +275,13 @@ func (c *Client) LookupWithLanguage(ctx context.Context, barcode, lang string) (
 		res, _ := cached.(*LookupResult)
 		return res, nil
 	}
-	base := strings.TrimRight(c.BaseURL, "/")
-	if base == "" {
-		base = DefaultOpenFoodFactsURL
-	}
-	endpoint := fmt.Sprintf("%s/api/v2/product/%s.json?product_type=all", base, url.PathEscape(barcode))
+	// Bound the whole lookup (attempts plus retry pause) to the short lookup
+	// deadline; the HTTP client's requestTimeout only caps each attempt.
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	endpoint := fmt.Sprintf("%s/api/v2/product/%s.json?product_type=all", c.baseURL(), url.PathEscape(barcode))
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", c.userAgent())
-
-	httpClient := c.HTTPClient
-	if httpClient == nil {
-		httpClient = &http.Client{
-			Timeout:       8 * time.Second,
-			CheckRedirect: checkRedirect(base),
-		}
-	}
-	resp, err := httpClient.Do(req)
+	resp, err := c.doGet(ctx, endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -216,9 +290,6 @@ func (c *Client) LookupWithLanguage(ctx context.Context, barcode, lang string) (
 	if resp.StatusCode == http.StatusNotFound {
 		c.cache.set(cacheKey, (*LookupResult)(nil), lookupMissTTL)
 		return nil, nil
-	}
-	if resp.StatusCode == http.StatusTooManyRequests {
-		return nil, fmt.Errorf("%w: %s", ErrRateLimited, resp.Status)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("openfoodfacts returned %s", resp.Status)

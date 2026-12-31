@@ -41,3 +41,36 @@ func TestValidateBarcode(t *testing.T) {
 		}
 	}
 }
+
+func TestIsInStoreBarcode(t *testing.T) {
+	inStore := []string{
+		"2000000000008", // EAN-13 starting with 20 (valid check digit)
+		"2900000000001", // EAN-13 starting with 29
+		"201234567899",  // UPC-A starting with 2
+	}
+	for _, b := range inStore {
+		if err := ValidateBarcode(b); err != nil {
+			t.Fatalf("fixture %q must be a valid barcode: %v", b, err)
+		}
+		if !IsInStoreBarcode(b) {
+			t.Errorf("IsInStoreBarcode(%q) = false, want true", b)
+		}
+	}
+
+	notInStore := []string{
+		"96385074",       // EAN-8
+		"049000006346",   // UPC-A starting with 0
+		"80177173",       // EAN-8
+		"3017620422003",  // EAN-13
+		"1900000000002",  // EAN-13 starting with 19
+		"8710400003601",  // EAN-13
+		"03017620422003", // GTIN-14
+		"2abcdefghijk",   // 12 chars starting with 2 but not digits
+		"20xxxxxxxxxxx",  // 13 chars starting with 20 but not digits
+	}
+	for _, b := range notInStore {
+		if IsInStoreBarcode(b) {
+			t.Errorf("IsInStoreBarcode(%q) = true, want false", b)
+		}
+	}
+}

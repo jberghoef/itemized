@@ -39,6 +39,23 @@ const hagelslagProduct = `{
 	}
 }`
 
+// Recorded Open Food Facts /api/v2/product response for 8718796106081
+// (Albert Heijn eggs, quantity "15 x"), captured 2026-12-31 from
+// world.openfoodfacts.org, fields trimmed to what the client reads.
+const eggsProduct = `{
+	"status": 1,
+	"product": {
+		"code": "8718796106081",
+		"product_name": "Vrije uitloop eieren M",
+		"product_name_en": "Ah eggs uitloop",
+		"product_name_nl": "Vrije uitloop eieren M",
+		"brands": "Albert Heijn",
+		"quantity": "15 x",
+		"categories": "Kippeneieren, Verse eieren",
+		"product_type": "food"
+	}
+}`
+
 const ahMilkProduct = `{
 	"status": 1,
 	"product": {
@@ -115,6 +132,21 @@ func TestLookupHagelslagUnknownUnitLeftEmpty(t *testing.T) {
 	}
 	if res.Title != "De Ruijter Chocoladehagel puur" {
 		t.Errorf("title = %q", res.Title)
+	}
+}
+
+func TestLookupEggsCountQuantity(t *testing.T) {
+	client := lookupClientWith(t, eggsProduct)
+	res, err := client.Lookup(context.Background(), "8718796106081")
+	if err != nil || res == nil {
+		t.Fatalf("Lookup: res=%+v err=%v", res, err)
+	}
+	floatPtrEq(t, res.QuantityValue, 15)
+	if res.QuantityUnit != "ct" {
+		t.Errorf("quantity_unit = %q, want %q for a count like %q", res.QuantityUnit, "ct", "15 x")
+	}
+	if res.Measurement != "15 x" {
+		t.Errorf("measurement = %q, want raw %q", res.Measurement, "15 x")
 	}
 }
 
@@ -206,8 +238,14 @@ func TestParseQuantity(t *testing.T) {
 		{"600 gram", 600, "g"},
 		{"16 oz", 16, "oz"},
 		{"2 stuks", 2, "ct"},
+		{"15 x", 15, "ct"},     // count marker
+		{"15 stuks", 15, "ct"}, // Dutch count
+		{"15 st", 15, "ct"},    // Dutch count abbreviation
+		{"15 pieces", 15, "ct"},
+		{"15 pcs", 15, "ct"},
 		{"1000 ml", 1000, "ml"},
 		{"6 x 330 ml", 0, ""}, // multipack: no value, unit not guessed
+		{"8 x 200 g", 0, ""},  // multipack with weight: still no value
 		{"", 0, ""},
 		{"unknown", 0, ""},
 	}
