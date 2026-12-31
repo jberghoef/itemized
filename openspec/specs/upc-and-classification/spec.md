@@ -7,15 +7,15 @@ Resolves unrecognized retail UPC/EAN barcodes directly against OpenFoodFacts and
 ## Requirements
 
 ### Requirement: Direct UPC lookup via OpenFoodFacts
-When a scanned retail barcode is not already associated in `barcodes`, the system SHALL query OpenFoodFacts with `product_type=all` (covering OpenFoodFacts, OpenProductsFacts, OpenBeautyFacts, and OpenPetFoodFacts), follow bounded HTTPS redirects to trusted Open Facts domains while rejecting untrusted hosts, and return the normalized title, description, measurement, and optional `source` if found.
+When a scanned retail barcode is not already associated in `barcodes`, the system SHALL query OpenFoodFacts with `product_type=all` (covering OpenFoodFacts, OpenProductsFacts, OpenBeautyFacts, and OpenPetFoodFacts), follow bounded HTTPS redirects to trusted Open Facts domains while rejecting untrusted hosts, and return the normalized title, brand, name, description, measurement, parsed quantity value/unit, and optional `source` if found.
 
 #### Scenario: Successful OpenFoodFacts lookup
 - **WHEN** an unrecognized retail barcode is looked up and the upstream response returns food product data (`product_type: "food"`)
-- **THEN** the system returns the normalized title, description, measurement, and `source: "OpenFoodFacts"` for use in product creation
+- **THEN** the system returns the normalized title, brand, name, description, measurement, quantity value/unit, and `source: "OpenFoodFacts"` for use in product creation
 
 #### Scenario: Successful sibling Open Facts lookup via redirect
 - **WHEN** an unrecognized retail barcode is looked up via `?product_type=all` and `world.openfoodfacts.org` responds with an HTTP 302 redirect to a sibling Open Facts host (such as `world.openbeautyfacts.org` or `world.openproductsfacts.org`)
-- **THEN** the system follows the redirect and returns the normalized title, description, measurement, and matching `source` (`OpenBeautyFacts`, `OpenProductsFacts`, or `OpenPetFoodFacts`)
+- **THEN** the system follows the redirect and returns the normalized title, brand, name, description, measurement, quantity value/unit, and matching `source` (`OpenBeautyFacts`, `OpenProductsFacts`, or `OpenPetFoodFacts`)
 
 #### Scenario: Redirect to untrusted external host is rejected
 - **WHEN** the upstream lookup responds with an HTTP redirect to a host outside the configured base host and trusted Open Facts domains
@@ -23,7 +23,37 @@ When a scanned retail barcode is not already associated in `barcodes`, the syste
 
 #### Scenario: Barcode not found or upstream unavailable
 - **WHEN** the Open Facts lookup returns no match (`status: 0` or HTTP 404) or is unreachable
-- **THEN** the system returns a not-found result without failing the Purchase workflow so the user can still create or select a product manually
+- **THEN** the system returns a not-found result without failing the Purchase workflow so the user can still create or select a product manually; on upstream failure the REST response additionally carries `error_kind` (`"rate_limited"` for HTTP 429, otherwise `"unavailable"`)
+
+### Requirement: Normalized Open Food Facts product fields
+Lookup and search results SHALL carry `barcode`, `title`, `brand`, `name`, `description`, `measurement` (the raw upstream quantity string), `quantity_value`, `quantity_unit`, and `source`. The `title` SHALL NOT repeat a brand that already appears in the product name (checked per comma-separated brand token, e.g. brands `"Ferrero, Nutella"` with name `"Nutella"` yields title `"Nutella"`, brand `"Ferrero"`). Product names SHALL prefer the caller language, then Dutch (`product_name_nl`), the unlocalized `product_name`, then English (`product_name_en`); descriptions SHALL follow the same order over `generic_name_*` fields and SHALL strip Open Food Facts language prefixes (such as `en:`) from comma-separated fallbacks like categories. `quantity_value`/`quantity_unit` SHALL be parsed from the raw quantity using only units accepted by product and variant measurements (`mg`, `g`, `kg`, `t`, `oz`, `lb`, `short_ton`, `ml`, `l`, `tsp`, `tbsp`, `fl_oz`, `cup`, `pt`, `qt`, `gal`, `ct`); the unit SHALL be left empty when unknown (never guessed), and multipack strings such as `6 x 330 ml` SHALL yield no value rather than a misleading one.
+
+#### Scenario: Brand is not repeated in the title
+- **WHEN** OpenFoodFacts returns `brands: "Ferrero, Nutella"` and `product_name: "Nutella"`
+- **THEN** the result has `title: "Nutella"`, `brand: "Ferrero"`, `name: "Nutella"`
+
+#### Scenario: Quantity is split into value and accepted unit
+- **WHEN** OpenFoodFacts returns `quantity: "400 g e"`
+- **THEN** the result has `measurement: "400 g e"`, `quantity_value: 400`, `quantity_unit: "g"`
+
+#### Scenario: Unknown quantity unit is left empty, not guessed
+- **WHEN** OpenFoodFacts returns `quantity: "390unknown"`
+- **THEN** the result has `quantity_value: 390` and `quantity_unit: ""`
+
+#### Scenario: Language prefixes are stripped from descriptions
+- **WHEN** OpenFoodFacts returns `categories: "Halfvolle melken, en:Halfvolle melk, en:Melk"` and no generic name
+- **THEN** the description is `"Halfvolle melken, Halfvolle melk, Melk"`
+
+### Requirement: Open Food Facts caching and User-Agent identification
+The UPC client SHALL send a `User-Agent` identifying the app (app name, build version when available, and project URL) on every upstream request. Successful barcode lookups SHALL be cached in memory for 24 hours, "not found" lookups for 5 minutes, successful searches for 1 hour, and empty searches for 5 minutes, keyed by query/page/page-size/language or barcode/language; failed requests (non-2xx, HTTP 429, timeouts, undecodable bodies) SHALL never be cached. The cache SHALL stay bounded by purging expired entries once it exceeds 1000 entries, so one-off queries do not accumulate forever.
+
+#### Scenario: Repeated lookup is served from cache
+- **WHEN** the same barcode is looked up twice within the cache TTL
+- **THEN** only one upstream request is made
+
+#### Scenario: Upstream failures are never cached
+- **WHEN** OpenFoodFacts returns HTTP 500 or 429, or answers 200 with a non-JSON body
+- **THEN** the request returns an error and a repeated call hits upstream again
 
 ### Requirement: Opt-in LLM product classification
 LLM product classification SHALL be disabled by default and SHALL not be required to run the application. Product classification and bulk reclassification SHALL be active (`llm_enabled: true` in `/api/auth/status`) only when both a shared provider (`anthropic`, `openai`, `gemini`, or `openai-compatible` with custom base URL such as Ollama) and a product classification model (`llm_model` / `LLM_MODEL`) are configured (from an operator `LLMOverride` when present, from settings or environment outside Demo Mode, or strictly from `LLM_*` environment variables in Demo Mode); leaving `llm_model` blank SHALL disable product classification independently of receipt scanning. When configured with a provider, `llm_model`, and optional API key, the system SHALL normalize a raw UPC title, optional description, and quantity into a standardized generic product name following the comma-inverted `Item`, `Item, Variety`, or `Item, Variety, Detail` convention (omitting brands, sizes, packaging, and broad store-department prefixes such as `Meat,`, `Produce,`, `Bakery,`, `Beverage,`, `Snack,`, `Prepared Foods,`, `Canned,`, or `Frozen,` while preserving actual dish or product-type nouns such as `Soup,`, `Salad,`, `Sauce,`, `Stew,`, `Broth,`, `Juice,`, or `Soda,` and never changing the fundamental product type; preferring plural for countable items and singular for uncountable items), a structured measurement (`value`, `unit_type` in `"volume"`, `"weight"`, `"length"`, or `"count"`, and matching `unit`—where `"count"` accepts `"ct"` only, discarding invalid tuples), an optional matching `category_id` from the household's existing categories, and an optional `matched_product_id` from the household's existing catalog. The classification request to the LLM SHALL include relevant candidate existing products (prioritizing leading-prefix matches over secondary modifier matches) and common naming prefixes from the household's catalog (always including any existing non-department prefix matching the input's leading prefix) so the LLM can match an existing generic product or align new names with established catalog prefixes. Any returned `matched_product_id` SHALL be strictly validated against the household's existing products (falling back to `null` if invalid). For the `gemini` provider, the system SHALL send the API key in the `x-goog-api-key` HTTP request header rather than a URL query parameter, and classification failure warnings returned to API clients SHALL be sanitized so raw upstream URLs, credentials, or response bodies are not exposed.
@@ -159,7 +189,7 @@ Outbound LLM classification, bulk reclassification, and receipt parsing requests
 - **THEN** HTTP `401` fails on the first attempt with no retry, and a canceled context stops waiting immediately and returns the context error
 
 ### Requirement: Household-language localized OpenFoodFacts lookup
-When household `default_language` is set to a supported locale, `POST /api/upc/lookup` SHALL prefer OpenFoodFacts `product_name_<lang>` and `generic_name_<lang>` over generic fields, mapping regional codes to primary ISO 639-1 keys (`pt-BR` to `pt`, `zh-CN`/`zh-TW` to `zh`) and checking `nb` then `no` for `nb`. Individual `users.language` SHALL NOT affect lookup language.
+When household `default_language` is set to a supported locale, `POST /api/upc/lookup` SHALL prefer OpenFoodFacts `product_name_<lang>` and `generic_name_<lang>` over generic fields, mapping regional codes to primary ISO 639-1 keys (`pt-BR` to `pt`, `zh-CN`/`zh-TW` to `zh`) and checking `nb` then `no` for `nb`. Individual `users.language` SHALL NOT affect lookup language. When the localized field is missing or blank, the system SHALL fall back in order to Dutch (`product_name_nl`), the unlocalized field, then English (`product_name_en`).
 
 #### Scenario: Localized product_name and generic_name are preferred
 - **WHEN** household `default_language` is `"de"` and OpenFoodFacts returns both `product_name: "Organic Whole Milk"` and `product_name_de: "Bio Vollmilch"` (with `generic_name_de: "Vollmilch"`)
@@ -177,16 +207,16 @@ When household `default_language` is set to a supported locale, `POST /api/upc/l
 - **WHEN** household `default_language` is `"fr"` and OpenFoodFacts has no non-empty `product_name_fr`
 - **THEN** `POST /api/upc/lookup` falls back to `product_name` (and `generic_name` / `categories`)
 
-#### Scenario: Unset household default uses standard OpenFoodFacts fields
+#### Scenario: Unset household default prefers Dutch, then general, then English
 - **WHEN** household `default_language` is `""` (`auto`) even if the requesting user has `users.language: "es"`
-- **THEN** `POST /api/upc/lookup` uses the default `product_name` and `generic_name` fields
+- **THEN** `POST /api/upc/lookup` prefers `product_name_nl` when present, then `product_name`, then `product_name_en`
 
 ### Requirement: Open Food Facts text search via REST
-Authenticated users SHALL search Open Food Facts by free text via `POST /api/upc/search`, which SHALL accept a required non-empty `query` and optional `page` (default 1, minimum 1) and `page_size` (default 20, clamped to 1-50), SHALL query the configured base URL with the same HTTP client, user agent, timeout, and trusted-redirect policy as the barcode lookup, and SHALL return matches in the lookup-result shape as `{found, count, results}`.
+Authenticated users SHALL search Open Food Facts by free text via `POST /api/upc/search`, which SHALL accept a required non-empty `query` and optional `page` (default 1, minimum 1) and `page_size` (default 20, clamped to 1-50), SHALL perform a full-text search against the configured base URL's `/cgi/search.pl` endpoint (`action=process`, `json=1`, `search_terms`, `fields`, `page`, `page_size` — the `/api/v2/search` endpoint only supports structured filters and ignores free text) with the same HTTP client, user agent, timeout, and trusted-redirect policy as the barcode lookup, and SHALL return matches in the lookup-result shape as `{found, count, results}`.
 
 #### Scenario: Successful text search returns matching products
 - **WHEN** an authenticated user sends `POST /api/upc/search` with `{"query": "oat milk", "page_size": 10}` and the upstream returns matches
-- **THEN** the system returns HTTP 200 with `found: true`, the upstream `count`, and up to 10 results requested with a bounded fixed field projection (code, product name, brands, generic name, quantity, categories, product type); each result carries barcode (from `code`), title, description, measurement, and `source` when determinable
+- **THEN** the system returns HTTP 200 with `found: true`, the upstream per-query `count`, and up to 10 results requested with a bounded fixed field projection (code, product name incl. Dutch/English variants, brands, generic name incl. Dutch/English variants, quantity, categories, product type); each result carries barcode (from `code`), title, brand, name, description, measurement, quantity value/unit, and `source` when determinable
 
 #### Scenario: Search with no matches
 - **WHEN** an authenticated user sends `POST /api/upc/search` with a query that matches nothing upstream
@@ -201,12 +231,12 @@ Authenticated users SHALL search Open Food Facts by free text via `POST /api/upc
 - **THEN** the system clamps `page_size` to at most 50 (falling back to the default 20 when below 1) and clamps `page` to at least 1 before calling upstream
 
 #### Scenario: Search degrades gracefully when upstream is unavailable
-- **WHEN** the Open Facts search endpoint is unreachable or returns an error
-- **THEN** the system returns HTTP 200 with `found: false` and a generic warning, without exposing upstream error details
+- **WHEN** the Open Facts search endpoint is unreachable, returns an error, or answers with an undecodable body
+- **THEN** the system returns HTTP 200 with `found: false`, an empty `results` list, and a generic warning plus a machine-readable `error_kind` (`"rate_limited"` for HTTP 429, otherwise `"unavailable"`), without exposing upstream error details
 
-#### Scenario: Search uses the caller's language for localized names
+#### Scenario: Search uses the caller's language for localized names, then Dutch, general, English
 - **WHEN** an authenticated user whose default language is German sends `POST /api/upc/search` and the upstream product has a `product_name_de`
-- **THEN** the result title uses the German product name, as the barcode lookup does
+- **THEN** the result title uses the German product name; when the caller language is unset, Dutch is preferred, then the general name, then English, as the barcode lookup does
 
 #### Scenario: Demo mode rate limits search like lookup
 - **WHEN** demo mode is active and a client exceeds the demo UPC rate limit via `POST /api/upc/search`

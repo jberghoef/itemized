@@ -4,7 +4,18 @@ import (
 	"log"
 	"net/http"
 	"strings"
+
+	"itemized/internal/upc"
 )
+
+// upcErrorKind classifies an upstream UPC client error for API consumers:
+// "rate_limited" when Open Food Facts throttled us, "unavailable" otherwise.
+func upcErrorKind(err error) string {
+	if upc.IsRateLimited(err) {
+		return "rate_limited"
+	}
+	return "unavailable"
+}
 
 // handleUPCSearch handles POST /api/upc/search: free-text search across Open
 // Food Facts with the same demo rate limiting, language resolution, and
@@ -32,7 +43,15 @@ func (s *Server) handleUPCSearch(w http.ResponseWriter, r *http.Request) {
 	res, err := s.UPC.SearchWithLanguage(r.Context(), req.Query, req.Page, req.PageSize, lang)
 	if err != nil {
 		log.Printf("upc search warning: %v", err)
-		writeJSON(w, http.StatusOK, map[string]any{"found": false, "warning": "upc search unavailable"})
+		// Graceful degradation for the app: 200 with found=false and a
+		// machine-readable error_kind so MCP tools can surface a real error.
+		writeJSON(w, http.StatusOK, map[string]any{
+			"found":      false,
+			"count":      0,
+			"results":    []any{},
+			"warning":    "upc search unavailable",
+			"error_kind": upcErrorKind(err),
+		})
 		return
 	}
 	if res == nil {

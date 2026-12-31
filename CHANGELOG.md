@@ -7,6 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Unreleased changes live as fragments in [`changelog.d/`](changelog.d/). Do not add entries here by hand; `make release-prepare` assembles this section on release.
 
+## [1.28.2] - 2026-12-31
+
+1.28.2 fixes the Open Food Facts tools used by AI assistants (`lookup_barcode` and `search_open_food_facts` MCP tools, backed by `POST /api/upc/lookup` and `POST /api/upc/search`). Text search now uses Open Food Facts' full-text endpoint, so queries return matching products with their own counts instead of unrelated results; invalid barcodes are detected by check digit before any upstream call; upstream outages and rate limits surface as tool errors instead of fake "not found"; product results gained separate brand, name, and quantity value/unit fields; and responses are cached in memory to respect Open Food Facts' per-IP rate limits.
+
+### Upgrade notes
+
+- **No manual migration steps or new required environment variables.** Pull the new image or replace the binary and restart.
+
+### Fixed
+
+- **Fix Open Food Facts MCP tools.** `search_open_food_facts` now uses OFF's full-text search (`/cgi/search.pl`), so queries like "hagelslag puur" return matching products with their own counts instead of unrelated results. `lookup_barcode` validates EAN-8/UPC-A/EAN-13/GTIN-14 check digits up front and returns an `invalid_barcode` result instead of a plain "not found"; OFF outages, timeouts and rate limits now surface as MCP tool errors (`isError`) with a retry hint, while `found: false` means OFF answered with no match and `results` is always a list. Product results gained separate `brand`, `name`, `quantity_value` and `quantity_unit` fields (units accepted by `create_product`/`create_variant`, left empty when unknown), prefer Dutch names, no longer repeat the brand in the title, and strip `en:`-style prefixes from descriptions. Successful OFF responses are cached in memory to respect OFF's per-IP rate limits, and requests send an identifying User-Agent.
+
 ## [1.28.1] - 2026-12-30
 
 1.28.1 is a maintenance patch for the fork with no changes to user-facing behavior. The fork's translation keys now live in a dedicated overlay catalog instead of the upstream locale files, which keeps future upstream syncs conflict-free. Maintainers also gain `scripts/sync-upstream.sh`, a consent-gated helper that rebases the fork onto upstream with FORK.md-driven conflict triage.
@@ -881,7 +893,8 @@ This is a maintenance release to update our release process.
 
 * trigger Cloudflare Pages rebuild on release and pass secrets to workflow ([f4bd8a6](https://github.com/itemizedapp/itemized/commit/f4bd8a63fe16019ecdfb965b5bf7b31c31c2ec13))
 
-[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.28.1...HEAD
+[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.28.2...HEAD
+[1.28.2]: https://github.com/itemizedapp/itemized/compare/v1.28.1...v1.28.2
 [1.28.1]: https://github.com/itemizedapp/itemized/compare/v1.28.0...v1.28.1
 [1.28.0]: https://github.com/itemizedapp/itemized/compare/v1.27.1...v1.28.0
 [1.27.1]: https://github.com/itemizedapp/itemized/compare/v1.27.0...v1.27.1

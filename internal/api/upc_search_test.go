@@ -42,7 +42,7 @@ func newUPCSearchTestServer(t *testing.T, upcHandler http.Handler) (*Server, htt
 
 func TestUPCSearchSuccess(t *testing.T) {
 	_, h, tok := newUPCSearchTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v2/search" {
+		if r.URL.Path != "/cgi/search.pl" {
 			t.Errorf("unexpected path: %s", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -253,5 +253,40 @@ func TestUPCSearchDemoRateLimit(t *testing.T) {
 	rec := doReq(t, h, http.MethodPost, "/api/upc/search", map[string]any{"query": "cashews"}, "")
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("6th search expected 429, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUPCSearchUpstreamErrorKindAndEmptyResults(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		kind   string
+	}{
+		{http.StatusInternalServerError, "unavailable"},
+		{http.StatusTooManyRequests, "rate_limited"},
+		{http.StatusBadGateway, "unavailable"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			_, h, tok := newUPCSearchTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+			}))
+			rec := doReq(t, h, http.MethodPost, "/api/upc/search", map[string]any{"query": "cashews"}, tok)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("expected graceful 200, got %d: %s", rec.Code, rec.Body.String())
+			}
+			var resp map[string]any
+			if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+				t.Fatal(err)
+			}
+			if resp["found"] != false || resp["warning"] == nil {
+				t.Fatalf("expected found=false with warning, got %v", resp)
+			}
+			if resp["error_kind"] != tc.kind {
+				t.Fatalf("expected error_kind=%q, got %v", tc.kind, resp["error_kind"])
+			}
+			results, ok := resp["results"].([]any)
+			if !ok || len(results) != 0 {
+				t.Fatalf("expected results to be an empty list, got %v", resp["results"])
+			}
+		})
 	}
 }

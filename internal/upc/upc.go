@@ -3,6 +3,7 @@ package upc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -14,6 +15,17 @@ import (
 )
 
 const DefaultOpenFoodFactsURL = "https://world.openfoodfacts.org"
+
+// DefaultUserAgent identifies the app to Open Food Facts, as its API etiquette
+// asks; cmd/itemized overrides it with the build version.
+const DefaultUserAgent = "Itemized (self-hosted inventory; https://github.com/jberghoef/itemized)"
+
+// ErrRateLimited marks Open Food Facts 429 (too many requests) responses so
+// callers can tell "slow down and retry" apart from a plain outage.
+var ErrRateLimited = errors.New("openfoodfacts rate limited")
+
+// IsRateLimited reports whether err is (or wraps) an OFF rate-limit error.
+func IsRateLimited(err error) bool { return errors.Is(err, ErrRateLimited) }
 
 // maxLookupRedirects bounds how many redirect hops a lookup may follow.
 const maxLookupRedirects = 5
@@ -28,14 +40,26 @@ var trustedOpenFactsDomains = []string{
 type LookupResult struct {
 	Barcode     string `json:"barcode"`
 	Title       string `json:"title"`
+	Brand       string `json:"brand,omitempty"`
+	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`
 	Measurement string `json:"measurement,omitempty"`
-	Source      string `json:"source,omitempty"`
+	// QuantityValue and QuantityUnit are the parsed quantity; QuantityUnit
+	// uses units accepted by create_product/create_variant and is empty when
+	// unknown. Measurement keeps the raw upstream string.
+	QuantityValue *float64 `json:"quantity_value,omitempty"`
+	QuantityUnit  string   `json:"quantity_unit,omitempty"`
+	Source        string   `json:"source,omitempty"`
 }
 
 type Client struct {
 	BaseURL    string
 	HTTPClient *http.Client
+	// UserAgent is sent to Open Food Facts; empty falls back to DefaultUserAgent.
+	UserAgent string
+	// cache holds successful responses and short-lived "not found" entries.
+	// nil disables caching (struct-literal clients in tests).
+	cache *responseCache
 }
 
 func NewClient() *Client {
@@ -45,7 +69,15 @@ func NewClient() *Client {
 			Timeout:       8 * time.Second,
 			CheckRedirect: checkRedirect(DefaultOpenFoodFactsURL),
 		},
+		cache: newResponseCache(),
 	}
+}
+
+func (c *Client) userAgent() string {
+	if ua := strings.TrimSpace(c.UserAgent); ua != "" {
+		return ua
+	}
+	return DefaultUserAgent
 }
 
 // checkRedirect builds a redirect policy that follows at most maxLookupRedirects
@@ -128,21 +160,9 @@ type offResponse struct {
 	Product json.RawMessage `json:"product"`
 }
 
-type offProduct struct {
-	ProductName string `json:"product_name"`
-	Brands      string `json:"brands"`
-	GenericName string `json:"generic_name"`
-	Quantity    string `json:"quantity"`
-	Categories  string `json:"categories"`
-	ProductType string `json:"product_type"`
-}
-
-func localizedString(raw map[string]any, key string) string {
-	if raw == nil {
-		return ""
-	}
-	if s, ok := raw[key].(string); ok {
-		return strings.TrimSpace(s)
+func normalizeLang(lang string) string {
+	if code, err := domain.NormalizeLanguageCode(strings.TrimSpace(lang)); err == nil {
+		return code
 	}
 	return ""
 }
@@ -154,12 +174,19 @@ func (c *Client) Lookup(ctx context.Context, barcode string) (*LookupResult, err
 }
 
 // LookupWithLanguage queries OpenFoodFacts for the given retail barcode,
-// preferring localized product_name_<lang> and generic_name_<lang> fields when
-// lang normalizes to a supported Tier 1 language code.
+// preferring localized product_name_<lang> fields when lang normalizes to a
+// supported language, then Dutch, the unlocalized field, then English.
+// Successful results and "not found" answers are cached; failures are not.
 func (c *Client) LookupWithLanguage(ctx context.Context, barcode, lang string) (*LookupResult, error) {
 	barcode = strings.TrimSpace(barcode)
 	if barcode == "" {
 		return nil, nil
+	}
+	normLang := normalizeLang(lang)
+	cacheKey := "lookup:" + normLang + ":" + barcode
+	if cached, ok := c.cache.get(cacheKey); ok {
+		res, _ := cached.(*LookupResult)
+		return res, nil
 	}
 	base := strings.TrimRight(c.BaseURL, "/")
 	if base == "" {
@@ -171,7 +198,7 @@ func (c *Client) LookupWithLanguage(ctx context.Context, barcode, lang string) (
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Itemized/1.0 (self-hosted inventory)")
+	req.Header.Set("User-Agent", c.userAgent())
 
 	httpClient := c.HTTPClient
 	if httpClient == nil {
@@ -187,7 +214,11 @@ func (c *Client) LookupWithLanguage(ctx context.Context, barcode, lang string) (
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusNotFound {
+		c.cache.set(cacheKey, (*LookupResult)(nil), lookupMissTTL)
 		return nil, nil
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, fmt.Errorf("%w: %s", ErrRateLimited, resp.Status)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("openfoodfacts returned %s", resp.Status)
@@ -198,51 +229,17 @@ func (c *Client) LookupWithLanguage(ctx context.Context, barcode, lang string) (
 		return nil, err
 	}
 	if parsed.Status != 1 {
+		c.cache.set(cacheKey, (*LookupResult)(nil), lookupMissTTL)
 		return nil, nil
 	}
 
 	var prod offProduct
+	var rawProd map[string]any
 	if len(parsed.Product) > 0 {
 		if err := json.Unmarshal(parsed.Product, &prod); err != nil {
 			return nil, err
 		}
-	}
-	var rawProd map[string]any
-	normLang := ""
-	if strings.TrimSpace(lang) != "" {
-		if code, err := domain.NormalizeLanguageCode(lang); err == nil {
-			normLang = code
-		}
-	}
-	if normLang != "" && len(parsed.Product) > 0 {
 		_ = json.Unmarshal(parsed.Product, &rawProd)
-	}
-
-	title := ""
-	desc := ""
-	if normLang != "" {
-		candidates := openFoodFactsLangCandidates(normLang)
-		title = firstLocalizedString(rawProd, "product_name_", candidates)
-		desc = firstLocalizedString(rawProd, "generic_name_", candidates)
-	}
-	if title == "" {
-		title = strings.TrimSpace(prod.ProductName)
-	}
-	brands := strings.TrimSpace(prod.Brands)
-	if brands != "" && title != "" && !strings.Contains(strings.ToLower(title), strings.ToLower(brands)) {
-		title = brands + " " + title
-	} else if title == "" {
-		title = brands
-	}
-	if title == "" {
-		return nil, nil
-	}
-
-	if desc == "" {
-		desc = strings.TrimSpace(prod.GenericName)
-	}
-	if desc == "" {
-		desc = strings.TrimSpace(prod.Categories)
 	}
 
 	source := sourceFromProductType(prod.ProductType)
@@ -250,13 +247,13 @@ func (c *Client) LookupWithLanguage(ctx context.Context, barcode, lang string) (
 		source = sourceFromHost(resp.Request.URL.Hostname())
 	}
 
-	return &LookupResult{
-		Barcode:     barcode,
-		Title:       title,
-		Description: desc,
-		Measurement: strings.TrimSpace(prod.Quantity),
-		Source:      source,
-	}, nil
+	res := mapOffProduct(rawProd, prod, normLang, barcode, source)
+	if res == nil {
+		c.cache.set(cacheKey, (*LookupResult)(nil), lookupMissTTL)
+		return nil, nil
+	}
+	c.cache.set(cacheKey, res, lookupHitTTL)
+	return res, nil
 }
 
 func openFoodFactsLangCandidates(normLang string) []string {
@@ -268,13 +265,4 @@ func openFoodFactsLangCandidates(normLang string) []string {
 		return []string{"nb", "no"}
 	}
 	return []string{primary}
-}
-
-func firstLocalizedString(raw map[string]any, prefix string, langs []string) string {
-	for _, code := range langs {
-		if val := localizedString(raw, prefix+code); val != "" {
-			return val
-		}
-	}
-	return ""
 }
