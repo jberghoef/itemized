@@ -9,6 +9,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(dirname "$SCRIPT_DIR")"
 FORK_MD="$REPO_ROOT/FORK.md"
+# Triage reads this snapshot of main's FORK.md: mid-rebase the working tree can
+# predate FORK.md (early replayed commits), so the checked-out copy may be absent.
+TRIAGE_FORK_MD="$REPO_ROOT/.git/fork-md-triage-snapshot"
 
 # Generated/binary artifacts: never hand-merge; resolve to the fork side
 # (--theirs during rebase) and regenerate after the rebase.
@@ -33,8 +36,9 @@ is_generated() {
 # Print every FORK.md table row whose file cell mentions $1 (exact match, or
 # pattern match if a row ever uses a glob). Returns 1 when no row matches.
 fork_md_row() {
-  local path="$1" line cell1 rest token matched=1
-  [[ -f $FORK_MD ]] || return 1
+  local path="$1" line cell1 rest token matched=1 md="$TRIAGE_FORK_MD"
+  [[ -f $md ]] || md="$FORK_MD"
+  [[ -f $md ]] || return 1
   while IFS= read -r line; do
     [[ $line == \|* ]] || continue
     [[ $line =~ ^\|[-:\ |]+\|$ ]] && continue # separator row
@@ -51,7 +55,7 @@ fork_md_row() {
         matched=0
       fi
     done < <(grep -o '`[^`]*`' <<< "$cell1" || true)
-  done < "$FORK_MD"
+  done < "$md"
   return $matched
 }
 
@@ -116,6 +120,16 @@ self_test() {
       fails=$((fails + 1))
     fi
   }
+
+  cp "$FORK_MD" "$TRIAGE_FORK_MD"
+  # fork_md_row reads the triage snapshot, not the working tree (mid-rebase the
+  # working tree can predate FORK.md).
+  local snap; snap=$(mktemp)
+  printf '# FORK.md\n\n| `snap/only.go` | snapshot row |\n' > "$snap"
+  TRIAGE_FORK_MD="$snap" row=$(fork_md_row "snap/only.go" || true)
+  assert_contains "triage reads the pre-rebase snapshot, not the working tree" "snapshot row" "$row"
+  rm -f "$snap"
+  cp "$FORK_MD" "$TRIAGE_FORK_MD"
 
   # Task 1.2 fixtures: FORK.md row mapping, generated classification, unexpected.
   row=$(fork_md_row "internal/api/server.go" || true)
@@ -304,6 +318,10 @@ main() {
   if git status --porcelain | grep -q .; then
     die "working tree is not clean; commit or stash first"
   fi
+
+  # Snapshot main's FORK.md for triage before the rebase checkouts replace the
+  # working tree with early replayed commits that predate FORK.md.
+  cp "$FORK_MD" "$TRIAGE_FORK_MD"
 
   # Repo-local only, never --global (design D2). autoUpdate stages recorded
   # resolutions so an identical conflict replays without stopping (spec).
