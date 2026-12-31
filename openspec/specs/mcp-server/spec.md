@@ -274,19 +274,31 @@ MCP tools that call external APIs (UPC lookup, Open Food Facts search, LLM class
 - **THEN** the system returns a JSON-RPC error indicating rate limiting
 
 ### Requirement: MCP Open Food Facts tools
-The MCP server SHALL expose two read-only tools, `lookup_barcode` and `search_open_food_facts`, that invoke the `POST /api/upc/lookup` and `POST /api/upc/search` REST handlers in-process with the caller's context. Both SHALL be available to any authenticated role, SHALL work in demo mode subject to the demo rate limiters, SHALL NOT mutate inventory, and SHALL return the REST response as tool output.
+The MCP server SHALL expose two read-only tools, `lookup_barcode` and `search_open_food_facts`, that invoke the `POST /api/upc/lookup` and `POST /api/upc/search` REST handlers in-process with the caller's context. Both SHALL be available to any authenticated role, SHALL work in demo mode subject to the demo rate limiters, SHALL NOT mutate inventory, and SHALL return the REST response as tool output — except that upstream failures (Open Food Facts unavailable, timing out, or rate limiting) SHALL be returned as tool errors (`isError: true`) whose message says whether trying again later makes sense. `lookup_barcode` SHALL validate the barcode (digits only, length 8/12/13/14 for EAN-8/UPC-A/EAN-13/GTIN-14, correct GS1 check digit, leading zeros preserved) before any upstream request and return a non-error `{found: false, invalid_barcode: true, barcode, reason}` result for invalid barcodes.
 
 #### Scenario: Lookup barcode via MCP returns product data
-- **WHEN** an authenticated client calls `lookup_barcode` with a barcode that exists in Open Food Facts
-- **THEN** the system returns the lookup result with barcode, title, description, measurement, and source
+- **WHEN** an authenticated client calls `lookup_barcode` with a valid barcode that exists in Open Food Facts
+- **THEN** the system returns the lookup result with barcode, title, brand, name, description, measurement, quantity_value, quantity_unit, and source
 
-#### Scenario: Lookup unknown barcode via MCP is not an error
-- **WHEN** an authenticated client calls `lookup_barcode` with a barcode unknown to Open Food Facts or while the upstream is unavailable
-- **THEN** the system returns the REST `{found: false}` result (with a warning when the upstream was unavailable) rather than a JSON-RPC error
+#### Scenario: Lookup unknown but valid barcode via MCP is not an error
+- **WHEN** an authenticated client calls `lookup_barcode` with a well-formed barcode unknown to Open Food Facts
+- **THEN** the system returns `{found: false}` as a normal result, not a tool error
+
+#### Scenario: Invalid barcode via MCP is reported without an upstream request
+- **WHEN** an authenticated client calls `lookup_barcode` with a barcode that fails validation (non-digits, wrong length, or bad check digit, e.g. `"abc"` or `3017620422004`)
+- **THEN** the system returns `{found: false, invalid_barcode: true, barcode, reason}` without calling Open Food Facts, so the assistant can ask for a new scan
+
+#### Scenario: Upstream outage or rate limit via MCP is a tool error
+- **WHEN** an authenticated client calls `lookup_barcode` or `search_open_food_facts` while Open Food Facts is unavailable, times out, or returns HTTP 429
+- **THEN** the system returns a tool error (`isError: true`) — for rate limiting one that says to wait about a minute and try again, otherwise that trying again in a few minutes may work — and NOT a `{found: false}` result
 
 #### Scenario: Search Open Food Facts via MCP returns bounded results
 - **WHEN** an authenticated client calls `search_open_food_facts` with a query
-- **THEN** the system returns the search results (each with barcode, title, description, measurement, and source) and the total count, with at most `page_size` entries per call
+- **THEN** the system performs a full-text search and returns `found`, the total `count` for that query, and at most `page_size` results (each with barcode, title, brand, name, description, measurement, quantity_value, quantity_unit, and source); `results` is always a list — `[]` when there are no matches, in which case `found` is false
+
+#### Scenario: Search with no matches via MCP is not an error
+- **WHEN** an authenticated client calls `search_open_food_facts` with a query that Open Food Facts answers with zero matches
+- **THEN** the system returns a normal result `{found: false, count: 0, results: []}`, not a tool error
 
 #### Scenario: Missing query fails schema validation
 - **WHEN** a client calls `search_open_food_facts` without a `query` field

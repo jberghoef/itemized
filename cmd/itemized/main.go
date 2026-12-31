@@ -47,6 +47,8 @@ func main() {
 	srv.MCPOAuthEnabled = strings.EqualFold(strings.TrimSpace(os.Getenv("MCP_OAUTH_ENABLED")), "true")
 	if v := web.AppVersion(); v != "" {
 		srv.AppVersion = v
+		// Identify the app (with version) to Open Food Facts, as its API etiquette asks.
+		srv.UPC.UserAgent = "Itemized/" + v + " (self-hosted inventory; https://github.com/jberghoef/itemized)"
 	}
 
 	mediaMaxFileSize := media.DefaultMaxFileSize

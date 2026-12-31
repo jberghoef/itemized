@@ -52,8 +52,11 @@ func TestSearch(t *testing.T) {
 	if res == nil {
 		t.Fatal("expected result")
 	}
-	if gotPath != "/api/v2/search" {
-		t.Fatalf("expected /api/v2/search path, got %q", gotPath)
+	if gotPath != "/cgi/search.pl" {
+		t.Fatalf("expected /cgi/search.pl path, got %q", gotPath)
+	}
+	if !strings.Contains(gotQuery, "action=process") || !strings.Contains(gotQuery, "json=1") {
+		t.Fatalf("expected action=process and json=1 in query, got %q", gotQuery)
 	}
 	if !strings.Contains(gotQuery, "search_terms=cashews") {
 		t.Fatalf("expected search_terms in query, got %q", gotQuery)

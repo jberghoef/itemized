@@ -8,13 +8,12 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"itemized/internal/domain"
 )
 
 // searchFields is the fixed field projection requested from the Open Food
 // Facts search endpoint, keeping upstream payloads and LLM context small.
-const searchFields = "code,product_name,brands,generic_name,quantity,categories,product_type"
+// Localized name fields are included so Dutch names can be preferred.
+const searchFields = "code,product_name,product_name_nl,product_name_en,brands,generic_name,generic_name_nl,generic_name_en,quantity,categories,product_type"
 
 // maxSearchPageSize caps the page_size sent upstream.
 const maxSearchPageSize = 50
@@ -47,11 +46,14 @@ func (c *Client) Search(ctx context.Context, query string, page, pageSize int) (
 	return c.SearchWithLanguage(ctx, query, page, pageSize, "")
 }
 
-// SearchWithLanguage queries Open Food Facts for products matching the given
-// free-text query, preferring localized product_name_<lang> and
-// generic_name_<lang> fields when lang normalizes to a supported Tier 1
-// language code. page is clamped to at least 1; pageSize is clamped to
-// 1..maxSearchPageSize, falling back to defaultSearchPageSize when below 1.
+// SearchWithLanguage performs a full-text search against Open Food Facts via
+// /cgi/search.pl (the /api/v2/search endpoint only supports structured
+// filters, not free text). Names prefer localized product_name_<lang> fields
+// when lang normalizes to a supported language, then Dutch, the
+// unlocalized field, then English. page is clamped to at least 1; pageSize is
+// clamped to 1..maxSearchPageSize, falling back to defaultSearchPageSize when
+// below 1. Successful responses (including empty ones) are cached; failures
+// are not.
 func (c *Client) SearchWithLanguage(ctx context.Context, query string, page, pageSize int, lang string) (*SearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -66,19 +68,26 @@ func (c *Client) SearchWithLanguage(ctx context.Context, query string, page, pag
 	if pageSize > maxSearchPageSize {
 		pageSize = maxSearchPageSize
 	}
+	normLang := normalizeLang(lang)
+
+	cacheKey := fmt.Sprintf("search:%s:%d:%d:%s", normLang, page, pageSize, query)
+	if cached, ok := c.cache.get(cacheKey); ok {
+		res, _ := cached.(*SearchResult)
+		return res, nil
+	}
 
 	base := strings.TrimRight(c.BaseURL, "/")
 	if base == "" {
 		base = DefaultOpenFoodFactsURL
 	}
-	endpoint := fmt.Sprintf("%s/api/v2/search?search_terms=%s&fields=%s&page=%d&page_size=%d",
+	endpoint := fmt.Sprintf("%s/cgi/search.pl?action=process&json=1&search_terms=%s&fields=%s&page=%d&page_size=%d",
 		base, url.QueryEscape(query), url.QueryEscape(searchFields), page, pageSize)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Itemized/1.0 (self-hosted inventory)")
+	req.Header.Set("User-Agent", c.userAgent())
 
 	httpClient := c.HTTPClient
 	if httpClient == nil {
@@ -93,6 +102,9 @@ func (c *Client) SearchWithLanguage(ctx context.Context, query string, page, pag
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, fmt.Errorf("%w: %s", ErrRateLimited, resp.Status)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("openfoodfacts returned %s", resp.Status)
 	}
@@ -102,11 +114,9 @@ func (c *Client) SearchWithLanguage(ctx context.Context, query string, page, pag
 		return nil, err
 	}
 
-	normLang := ""
-	if strings.TrimSpace(lang) != "" {
-		if code, err := domain.NormalizeLanguageCode(lang); err == nil {
-			normLang = code
-		}
+	source := ""
+	if resp.Request != nil && resp.Request.URL != nil {
+		source = sourceFromHost(resp.Request.URL.Hostname())
 	}
 
 	results := make([]LookupResult, 0, len(parsed.Products))
@@ -116,52 +126,23 @@ func (c *Client) SearchWithLanguage(ctx context.Context, query string, page, pag
 			continue
 		}
 		var rawProd map[string]any
-		if normLang != "" {
-			_ = json.Unmarshal(raw, &rawProd)
+		_ = json.Unmarshal(raw, &rawProd)
+
+		prodSource := sourceFromProductType(prod.ProductType)
+		if prodSource == "" {
+			prodSource = source
 		}
 
-		title := ""
-		desc := ""
-		if normLang != "" {
-			candidates := openFoodFactsLangCandidates(normLang)
-			title = firstLocalizedString(rawProd, "product_name_", candidates)
-			desc = firstLocalizedString(rawProd, "generic_name_", candidates)
+		if res := mapOffProduct(rawProd, prod.offProduct, normLang, strings.TrimSpace(prod.Code), prodSource); res != nil {
+			results = append(results, *res)
 		}
-		if title == "" {
-			title = strings.TrimSpace(prod.ProductName)
-		}
-		brands := strings.TrimSpace(prod.Brands)
-		if brands != "" && title != "" && !strings.Contains(strings.ToLower(title), strings.ToLower(brands)) {
-			title = brands + " " + title
-		} else if title == "" {
-			title = brands
-		}
-		if title == "" {
-			continue
-		}
-
-		if desc == "" {
-			desc = strings.TrimSpace(prod.GenericName)
-		}
-		if desc == "" {
-			desc = strings.TrimSpace(prod.Categories)
-		}
-
-		barcode := strings.TrimSpace(prod.Code)
-
-		source := sourceFromProductType(prod.ProductType)
-		if source == "" && resp.Request != nil && resp.Request.URL != nil {
-			source = sourceFromHost(resp.Request.URL.Hostname())
-		}
-
-		results = append(results, LookupResult{
-			Barcode:     barcode,
-			Title:       title,
-			Description: desc,
-			Measurement: strings.TrimSpace(prod.Quantity),
-			Source:      source,
-		})
 	}
 
-	return &SearchResult{Count: parsed.Count, Results: results}, nil
+	result := &SearchResult{Count: parsed.Count, Results: results}
+	if parsed.Count == 0 {
+		c.cache.set(cacheKey, result, searchMissTTL)
+	} else {
+		c.cache.set(cacheKey, result, searchHitTTL)
+	}
+	return result, nil
 }

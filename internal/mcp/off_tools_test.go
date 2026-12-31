@@ -72,7 +72,7 @@ func offSearchHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func offMuxHandler(w http.ResponseWriter, r *http.Request) {
-	if strings.Contains(r.URL.Path, "/api/v2/search") {
+	if strings.Contains(r.URL.Path, "/cgi/search.pl") {
 		offSearchHandler(w, r)
 		return
 	}
@@ -88,11 +88,7 @@ func TestLookupBarcodeToolFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lookupBarcode: %v", err)
 	}
-	resp := out.(*struct {
-		Found   bool            `json:"found"`
-		Result  json.RawMessage `json:"result"`
-		Warning string          `json:"warning"`
-	})
+	resp := out.(*offLookupOutput)
 	if !resp.Found {
 		t.Fatal("expected found=true")
 	}
@@ -102,6 +98,12 @@ func TestLookupBarcodeToolFound(t *testing.T) {
 	}
 	if result.Title != "Planters Whole Cashews" || result.Barcode != "012345678905" {
 		t.Fatalf("unexpected result: %+v", result)
+	}
+	if result.Brand != "Planters" || result.Name != "Whole Cashews" {
+		t.Fatalf("unexpected brand/name: %+v", result)
+	}
+	if result.QuantityValue == nil || *result.QuantityValue != 16 || result.QuantityUnit != "oz" {
+		t.Fatalf("unexpected quantity fields: %+v", result)
 	}
 }
 
@@ -114,17 +116,16 @@ func TestLookupBarcodeToolNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lookupBarcode: %v", err)
 	}
-	resp := out.(*struct {
-		Found   bool            `json:"found"`
-		Result  json.RawMessage `json:"result"`
-		Warning string          `json:"warning"`
-	})
+	resp := out.(*offLookupOutput)
 	if resp.Found {
 		t.Fatal("expected found=false for unknown barcode")
 	}
+	if resp.InvalidBarcode {
+		t.Fatal("a well-formed unknown barcode must not be reported invalid")
+	}
 }
 
-func TestLookupBarcodeToolGracefulWarning(t *testing.T) {
+func TestLookupBarcodeToolOutageIsError(t *testing.T) {
 	srv, user := setupOFFTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -132,19 +133,60 @@ func TestLookupBarcodeToolGracefulWarning(t *testing.T) {
 	ctx := authCtx(user)
 
 	_, out, err := d.lookupBarcode(ctx, nil, lookupBarcodeInput{Barcode: "012345678905"})
+	if err == nil {
+		t.Fatalf("expected a tool error on upstream outage, got out=%+v", out)
+	}
+	if !strings.Contains(err.Error(), "trying again") {
+		t.Fatalf("error should say whether retrying makes sense, got %v", err)
+	}
+}
+
+func TestLookupBarcodeToolRateLimitedIsError(t *testing.T) {
+	srv, user := setupOFFTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	d := &toolDeps{server: srv}
+	ctx := authCtx(user)
+
+	_, _, err := d.lookupBarcode(ctx, nil, lookupBarcodeInput{Barcode: "012345678905"})
+	if err == nil || !strings.Contains(err.Error(), "wait about a minute") {
+		t.Fatalf("expected rate-limit tool error with retry hint, got %v", err)
+	}
+}
+
+func TestLookupBarcodeToolInvalidBarcode(t *testing.T) {
+	requests := 0
+	srv, user := setupOFFTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		offMuxHandler(w, r)
+	}))
+	d := &toolDeps{server: srv}
+	ctx := authCtx(user)
+
+	for _, barcode := range []string{"abc", "3017620422004"} {
+		_, out, err := d.lookupBarcode(ctx, nil, lookupBarcodeInput{Barcode: barcode})
+		if err != nil {
+			t.Fatalf("invalid barcode %q should be a result, not a tool error: %v", barcode, err)
+		}
+		resp := out.(*offLookupOutput)
+		if resp.Found || !resp.InvalidBarcode || resp.Barcode != barcode || resp.Reason == "" {
+			t.Fatalf("barcode %q: expected invalid_barcode result, got %+v", barcode, resp)
+		}
+	}
+	if requests != 0 {
+		t.Fatalf("invalid barcodes must not trigger an OFF request, got %d requests", requests)
+	}
+
+	// A valid UPC-A with leading zeros still works.
+	_, out, err := d.lookupBarcode(ctx, nil, lookupBarcodeInput{Barcode: "049000006346"})
 	if err != nil {
-		t.Fatalf("lookupBarcode should not error on upstream failure: %v", err)
+		t.Fatalf("lookupBarcode 049000006346: %v", err)
 	}
-	resp := out.(*struct {
-		Found   bool            `json:"found"`
-		Result  json.RawMessage `json:"result"`
-		Warning string          `json:"warning"`
-	})
-	if resp.Found {
-		t.Fatal("expected found=false on upstream error")
+	if out.(*offLookupOutput).InvalidBarcode {
+		t.Fatal("049000006346 must be treated as valid")
 	}
-	if resp.Warning == "" {
-		t.Fatal("expected warning on upstream error")
+	if requests != 1 {
+		t.Fatalf("expected exactly 1 upstream request for the valid barcode, got %d", requests)
 	}
 }
 
@@ -157,12 +199,7 @@ func TestSearchOpenFoodFactsToolFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("searchOpenFoodFacts: %v", err)
 	}
-	resp := out.(*struct {
-		Found   bool              `json:"found"`
-		Count   int               `json:"count"`
-		Results []json.RawMessage `json:"results"`
-		Warning string            `json:"warning"`
-	})
+	resp := out.(*offSearchOutput)
 	if !resp.Found {
 		t.Fatal("expected found=true")
 	}
@@ -172,6 +209,39 @@ func TestSearchOpenFoodFactsToolFound(t *testing.T) {
 	if len(resp.Results) != 2 {
 		t.Fatalf("expected 2 results, got %d", len(resp.Results))
 	}
+}
+
+func TestSearchOpenFoodFactsToolNoMatchesEmptyList(t *testing.T) {
+	srv, user := setupOFFTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"count": 0, "products": []}`))
+	}))
+	d := &toolDeps{server: srv}
+	ctx := authCtx(user)
+
+	_, out, err := d.searchOpenFoodFacts(ctx, nil, searchOpenFoodFactsInput{Query: "zzz-no-match"})
+	if err != nil {
+		t.Fatalf("searchOpenFoodFacts: %v", err)
+	}
+	resp := out.(*offSearchOutput)
+	if resp.Found {
+		t.Fatal("expected found=false when OFF answered with no matches")
+	}
+	if resp.Results == nil {
+		t.Fatal("results must be an empty list, not null")
+	}
+	if marshaled := mustJSON(t, resp); !strings.Contains(marshaled, `"results":[]`) {
+		t.Fatalf("results must serialize as [], got %s", marshaled)
+	}
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func TestSearchOpenFoodFactsToolEmptyQuery(t *testing.T) {
@@ -188,7 +258,7 @@ func TestSearchOpenFoodFactsToolEmptyQuery(t *testing.T) {
 	}
 }
 
-func TestSearchOpenFoodFactsToolGracefulWarning(t *testing.T) {
+func TestSearchOpenFoodFactsToolOutageIsError(t *testing.T) {
 	srv, user := setupOFFTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -196,20 +266,11 @@ func TestSearchOpenFoodFactsToolGracefulWarning(t *testing.T) {
 	ctx := authCtx(user)
 
 	_, out, err := d.searchOpenFoodFacts(ctx, nil, searchOpenFoodFactsInput{Query: "cashews"})
-	if err != nil {
-		t.Fatalf("searchOpenFoodFacts should not error on upstream failure: %v", err)
+	if err == nil {
+		t.Fatalf("expected a tool error on upstream outage, got out=%+v", out)
 	}
-	resp := out.(*struct {
-		Found   bool              `json:"found"`
-		Count   int               `json:"count"`
-		Results []json.RawMessage `json:"results"`
-		Warning string            `json:"warning"`
-	})
-	if resp.Found {
-		t.Fatal("expected found=false on upstream error")
-	}
-	if resp.Warning == "" {
-		t.Fatal("expected warning on upstream error")
+	if !strings.Contains(err.Error(), "trying again") {
+		t.Fatalf("error should say whether retrying makes sense, got %v", err)
 	}
 }
 
@@ -412,5 +473,82 @@ func TestOFFToolsListInclusion(t *testing.T) {
 	}
 	if len(result.Tools) != 37 {
 		t.Fatalf("expected 37 tools, got %d", len(result.Tools))
+	}
+}
+
+// TestOFFToolsProtocolErrorSemantics drives the tools over the MCP protocol:
+// an OFF outage must be a tool error (IsError), while an invalid barcode is a
+// normal structured result.
+func TestOFFToolsProtocolErrorSemantics(t *testing.T) {
+	conn, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer conn.Close()
+
+	srv := api.NewServer(conn, nil)
+	srv.MCPHandler = NewHandler(srv)
+
+	upcStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer upcStub.Close()
+	srv.UPC = &upc.Client{BaseURL: upcStub.URL, HTTPClient: upcStub.Client()}
+
+	srv.Handler()
+
+	_, err = srv.Auth.SetupAdmin(context.Background(), "admin@test.local", "password123")
+	if err != nil {
+		t.Fatalf("setup admin: %v", err)
+	}
+	raw, _, err := srv.Auth.CreateSession(context.Background(), 1, auth.SessionKindBearer, "test", "127.0.0.1", auth.DefaultSessionTTL)
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0"}, nil)
+	transport := &mcp.StreamableClientTransport{
+		Endpoint: ts.URL + "/mcp",
+		HTTPClient: &http.Client{
+			Transport: &bearerRoundTripper{token: raw, base: http.DefaultTransport},
+		},
+	}
+	session, err := client.Connect(context.Background(), transport, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer session.Close()
+
+	// Outage: both tools must return IsError, not found:false.
+	for _, call := range []mcp.CallToolParams{
+		{Name: "lookup_barcode", Arguments: map[string]any{"barcode": "012345678905"}},
+		{Name: "search_open_food_facts", Arguments: map[string]any{"query": "nutella"}},
+	} {
+		res, err := session.CallTool(context.Background(), &call)
+		if err != nil {
+			t.Fatalf("call %s: %v", call.Name, err)
+		}
+		if !res.IsError {
+			t.Fatalf("%s during outage: expected IsError, got %s", call.Name, res.StructuredContent)
+		}
+	}
+
+	// Invalid barcode: a normal result carrying invalid_barcode, no upstream call.
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "lookup_barcode",
+		Arguments: map[string]any{"barcode": "abc"},
+	})
+	if err != nil {
+		t.Fatalf("call lookup_barcode: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("invalid barcode should not be a tool error: %s", res.StructuredContent)
+	}
+	got := structuredJSON(t, res)
+	if !strings.Contains(got, `"invalid_barcode":true`) || !strings.Contains(got, `"found":false`) {
+		t.Fatalf("expected invalid_barcode result, got %s", got)
 	}
 }

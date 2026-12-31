@@ -90,10 +90,10 @@ The MCP server exposes 37 tools. See the [MCP server guide](configure/mcp-server
 
 | Tool | Description |
 |------|-------------|
-| `lookup_barcode` | Look up a retail barcode (UPC/EAN) in the Open Food Facts databases. Returns barcode, title, description, measurement, and source |
-| `search_open_food_facts` | Search Open Food Facts by free text. Returns a bounded list of matching products and the total count. Accepts `query` (required), `page` (default 1), and `page_size` (default 20, max 50) |
+| `lookup_barcode` | Look up a retail barcode (EAN-8, UPC-A, EAN-13 or GTIN-14) in the Open Food Facts databases. Returns `found` plus the product with separate `barcode`, `title`, `brand`, `name`, `description`, `measurement`, `quantity_value`, `quantity_unit` and `source` fields, or `found: false` with `invalid_barcode: true` and a `reason` when the barcode fails validation (no upstream request is made). Returns a tool error when Open Food Facts is unavailable or rate limited |
+| `search_open_food_facts` | Full-text search Open Food Facts (e.g. "hagelslag puur"). Returns `found`, the total `count`, and a page of matching products with the same per-product fields as `lookup_barcode`; `results` is always a list (`[]` when there are no matches, and `found` is false only then). Accepts `query` (required), `page` (default 1), and `page_size` (default 20, max 50). Returns a tool error when Open Food Facts is unavailable or rate limited |
 
-Both tools return upstream Open Food Facts data—verify results before creating a product. They work in demo mode subject to the shared 5-per-minute demo UPC rate limit.
+Both tools return upstream Open Food Facts data—verify results before creating a product. They work in demo mode subject to the shared 5-per-minute demo UPC rate limit. Successful OFF responses are cached in memory (lookups for 24 hours, "not found" for 5 minutes) to stay within OFF's per-IP rate limits.
 
 ## Server instructions
 

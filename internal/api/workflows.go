@@ -1063,8 +1063,13 @@ func (s *Server) handleUPCLookup(w http.ResponseWriter, r *http.Request) {
 	res, err := s.UPC.LookupWithLanguage(r.Context(), req.Barcode, lang)
 	if err != nil {
 		log.Printf("upc lookup warning: %v", err)
-		// Graceful degradation so Purchase workflow can continue manually.
-		writeJSON(w, http.StatusOK, map[string]any{"found": false, "warning": "upc lookup unavailable"})
+		// Graceful degradation so Purchase workflow can continue manually;
+		// error_kind lets MCP tools distinguish rate limiting from outages.
+		writeJSON(w, http.StatusOK, map[string]any{
+			"found":      false,
+			"warning":    "upc lookup unavailable",
+			"error_kind": upcErrorKind(err),
+		})
 		return
 	}
 	if res == nil {

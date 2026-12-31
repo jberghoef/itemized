@@ -154,7 +154,7 @@ func TestAPIDocsExamplesExecute(t *testing.T) {
 	// the live upstream API, which rate-limits and answers 503 (that made
 	// this test flaky). Mirrors the stub in internal/api/upc_search_test.go.
 	upcStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v2/search" {
+		if r.URL.Path != "/cgi/search.pl" {
 			http.NotFound(w, r)
 			return
 		}
