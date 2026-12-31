@@ -1,1 +1,0 @@
-- **Fork releases versioned on the upstream base.** Fork releases now carry the tracked upstream version as their base, with a `-fork.N` suffix (for example `1.28.2-fork.1`) when the release includes fork-only changes; the update check compares fork versions by their base, so fork installs are not told to "update" to the upstream release of the same version.

@@ -7,6 +7,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Unreleased changes live as fragments in [`changelog.d/`](changelog.d/). Do not add entries here by hand; `make release-prepare` assembles this section on release.
 
+## [1.27.0-fork.1] - 2026-12-31
+
+This fork release is built on upstream 1.27.0 and introduces fork-aware release versioning: fork releases are now numbered on the tracked upstream base with a `-fork.N` suffix, so they can never collide with an upstream release of the same number, and the update check compares fork versions by their base. The Open Food Facts MCP tools no longer return unrelated products for in-store barcodes, understand count quantities like "15 x", and retry flaky Open Food Facts responses once automatically. No manual migration steps or new required environment variables.
+
+### Upgrade notes
+
+- **No manual migration steps or new required environment variables.** Pull the new image or replace the binary and restart.
+
+### Changed
+
+- **Fork releases versioned on the upstream base.** Fork releases now carry the tracked upstream version as their base, with a `-fork.N` suffix (for example `1.28.2-fork.1`) when the release includes fork-only changes; the update check compares fork versions by their base, so fork installs are not told to "update" to the upstream release of the same version.
+- **Open Food Facts MCP tools handle in-store barcodes, counts and flaky searches.** `lookup_barcode` now reports shop-assigned codes (13 digits starting with 20-29, 12 digits starting with 2) as `found: false` with `in_store_barcode: true` instead of returning an unrelated OFF product, without querying OFF; `search_open_food_facts` leaves the barcode out of such results. Count quantities like "15 x" or "15 stuks" now return `quantity_unit: "ct"` (use `count_value`/`count_unit` in `create_product`/`create_variant`), multipacks like "6 x 330 ml" still return no quantity, and OFF server errors and timeouts are retried once automatically (rate limiting is not retried), with a per-attempt timeout of 15s and status code plus duration logged on failures.
+
 ## [1.28.2] - 2026-12-31
 
 1.28.2 fixes the Open Food Facts tools used by AI assistants (`lookup_barcode` and `search_open_food_facts` MCP tools, backed by `POST /api/upc/lookup` and `POST /api/upc/search`). Text search now uses Open Food Facts' full-text endpoint, so queries return matching products with their own counts instead of unrelated results; invalid barcodes are detected by check digit before any upstream call; upstream outages and rate limits surface as tool errors instead of fake "not found"; product results gained separate brand, name, and quantity value/unit fields; and responses are cached in memory to respect Open Food Facts' per-IP rate limits.
@@ -893,7 +906,8 @@ This is a maintenance release to update our release process.
 
 * trigger Cloudflare Pages rebuild on release and pass secrets to workflow ([f4bd8a6](https://github.com/itemizedapp/itemized/commit/f4bd8a63fe16019ecdfb965b5bf7b31c31c2ec13))
 
-[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.28.2...HEAD
+[Unreleased]: https://github.com/itemizedapp/itemized/compare/v1.27.0-fork.1...HEAD
+[1.27.0-fork.1]: https://github.com/itemizedapp/itemized/compare/v1.27.0...v1.27.0-fork.1
 [1.28.2]: https://github.com/itemizedapp/itemized/compare/v1.28.1...v1.28.2
 [1.28.1]: https://github.com/itemizedapp/itemized/compare/v1.28.0...v1.28.1
 [1.28.0]: https://github.com/itemizedapp/itemized/compare/v1.27.1...v1.28.0
